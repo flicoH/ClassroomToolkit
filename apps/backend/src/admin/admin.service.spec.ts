@@ -259,6 +259,40 @@ describe('AdminService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
   });
 
+  it('replaces an AI key encrypted with a previous encryption key', async () => {
+    const database = reportAiDatabase();
+    const service = new AdminService(database as never);
+    const settings = {
+      baseUrl: 'https://api.example.test/v1',
+      model: 'report-model',
+    };
+    process.env.REPORT_AI_SETTINGS_ENCRYPTION_KEY = Buffer.alloc(
+      32,
+      7,
+    ).toString('base64');
+    await service.saveReportAiSettings({ ...settings, apiKey: 'previous-key' });
+
+    process.env.REPORT_AI_SETTINGS_ENCRYPTION_KEY = Buffer.alloc(
+      32,
+      8,
+    ).toString('base64');
+    await expect(
+      service.saveReportAiSettings({
+        ...settings,
+        apiKey: 'Bearer rotated-key',
+      }),
+    ).resolves.toMatchObject({
+      source: 'database',
+      apiKeyMasked: 'rota••••-key',
+    });
+    await expect(service.saveReportAiSettings(settings)).resolves.toMatchObject(
+      {
+        source: 'database',
+        apiKeyMasked: 'rota••••-key',
+      },
+    );
+  });
+
   it('uses the effective credential for the balance endpoint without exposing it', async () => {
     process.env.REPORT_AI_SETTINGS_ENCRYPTION_KEY = Buffer.alloc(
       32,

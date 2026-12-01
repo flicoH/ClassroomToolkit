@@ -4,8 +4,12 @@ import {
   ReportEventEntity,
 } from './semester-report.entity';
 import type { DataSource } from 'typeorm';
+import { ReportAiSettingEntity } from '../admin/entities/report-ai-setting.entity';
+import { encryptReportAiKey } from './report-ai-config';
+import { TaskStudentEntity } from '../task-stats/entities/task-student.entity';
 
 describe('generated report history', () => {
+  afterEach(() => jest.restoreAllMocks());
   it('recovers stale in-flight jobs without retrying failed reports on startup', () => {
     const qb = {
       update: jest.fn().mockReturnThis(),
@@ -304,4 +308,145 @@ describe('generated report history', () => {
     delete process.env.REPORT_AI_API_KEY;
     delete process.env.REPORT_AI_MODEL;
   });
+
+  it.each([
+    'success',
+    'homework unavailable',
+    'upstream rejected',
+    'unauthorized',
+  ])(
+    'uses the rotated database AI key for queued stage reports: %s',
+    async (scenario) => {
+      jest.replaceProperty(process, 'env', {
+        ...process.env,
+        REPORT_AI_SETTINGS_ENCRYPTION_KEY: Buffer.alloc(32, 7).toString(
+          'base64',
+        ),
+        REPORT_AI_BASE_URL: 'https://env.example.test/v1',
+        REPORT_AI_API_KEY: 'stale-env-key',
+        REPORT_AI_MODEL: 'env-model',
+      });
+      const settings = {
+        findOne: jest.fn().mockResolvedValue({
+          baseUrl: 'https://db.example.test/v1',
+          model: 'report-model',
+          apiKeyCiphertext: encryptReportAiKey('rotated-key'),
+        }),
+      };
+      const candidate = {
+        id: 'stage-report',
+        teacherId: 'teacher',
+        studentId: 'teacher:student',
+        studentName: '测试学生',
+        periodType: 'term',
+        periodStart: new Date('2026-03-01'),
+        periodEnd: new Date('2026-05-30'),
+        snapshot: { reportKind: 'stage', generationMode: 'ai' },
+      };
+      const reports = {
+        findOne: jest.fn().mockResolvedValue(candidate),
+        update: jest.fn().mockResolvedValue({ affected: 1 }),
+        save: jest.fn(),
+      };
+      const events = {
+        create: jest.fn((value: unknown) => value),
+        save: jest.fn(),
+      };
+      const homeworkQuery = {
+        innerJoinAndSelect: jest.fn().mockReturnThis(),
+        select: jest.fn().mockReturnThis(),
+        where: jest.fn().mockReturnThis(),
+        andWhere: jest.fn().mockReturnThis(),
+        getMany: jest.fn().mockResolvedValue([]),
+      };
+      if (scenario === 'homework unavailable') {
+        homeworkQuery.getMany.mockRejectedValue(new Error('作业统计读取失败'));
+      }
+      const manager = {
+        existsBy: jest.fn().mockResolvedValue(scenario !== 'unauthorized'),
+        findOne: jest.fn().mockResolvedValue({ logicalId: 'student' }),
+        update: jest.fn(),
+        getRepository: jest.fn((entity: unknown) => {
+          if (entity === SemesterReportEntity) return reports;
+          if (entity === ReportAiSettingEntity) return settings;
+          if (entity === TaskStudentEntity) {
+            return { createQueryBuilder: () => homeworkQuery };
+          }
+          return events;
+        }),
+      };
+      const worker = new SemesterReportWorker({
+        manager,
+        getRepository: manager.getRepository,
+        transaction: jest.fn(
+          async (callback: (tx: typeof manager) => Promise<void>) =>
+            callback(manager),
+        ),
+      } as unknown as DataSource);
+      const internals = worker as unknown as {
+        run(): Promise<void>;
+        requeueExpiredClaims(): Promise<void>;
+        queueDueScheduledReports(): Promise<void>;
+        processDocument(): Promise<boolean>;
+      };
+      jest.spyOn(internals, 'requeueExpiredClaims').mockResolvedValue();
+      jest.spyOn(internals, 'queueDueScheduledReports').mockResolvedValue();
+      jest.spyOn(internals, 'processDocument').mockResolvedValue(false);
+      const aiContent = {
+        summary: '由 AI 生成的阶段总结',
+        courseOverview: '课程概况',
+        strengths: [],
+        areasToImprove: [],
+        homeSuggestions: [],
+        limitations: [],
+      };
+      const response =
+        scenario === 'upstream rejected'
+          ? new Response('Invalid Authentication', { status: 401 })
+          : Response.json({
+              choices: [{ message: { content: JSON.stringify(aiContent) } }],
+            });
+      const fetchMock = jest.spyOn(global, 'fetch').mockResolvedValue(response);
+
+      await internals.run();
+
+      if (scenario === 'unauthorized') {
+        expect(fetchMock).not.toHaveBeenCalled();
+        expect(manager.update).toHaveBeenCalledWith(
+          SemesterReportEntity,
+          { id: candidate.id },
+          expect.objectContaining({ status: 'failed' }),
+        );
+        return;
+      }
+      expect(fetchMock).toHaveBeenCalledTimes(1);
+      const [url, request] = fetchMock.mock.calls[0]!;
+      expect(url).toBe('https://db.example.test/v1/chat/completions');
+      expect(new Headers(request?.headers).get('authorization')).toBe(
+        'Bearer rotated-key',
+      );
+      const savedReport: unknown = reports.save.mock.lastCall?.[0];
+      const savedEvent: unknown = events.save.mock.lastCall?.[0];
+      if (scenario === 'upstream rejected') {
+        expect(savedEvent).toMatchObject({ action: 'generation-fallback' });
+        expect(savedReport).toMatchObject({
+          status: 'draft',
+          aiResponse: { error: { status: 401 } },
+        });
+        return;
+      }
+      expect(savedEvent).toMatchObject({ action: 'generation-succeeded' });
+      expect(savedReport).toMatchObject({
+        status: 'draft',
+        content: { summary: aiContent.summary },
+        snapshot: {
+          generationMode: 'ai',
+          homeworkProgress:
+            scenario === 'success'
+              ? { completed: 0, unfinished: 0 }
+              : undefined,
+        },
+      });
+    },
+  );
 });

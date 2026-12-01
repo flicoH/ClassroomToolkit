@@ -78,16 +78,18 @@ export class AdminService {
   }
   async saveReportAiSettings(body: Record<string, unknown>) {
     const repository = this.database.reportAiSettings();
-    const existing = await repository.findOne({ where: { id: 'default' } });
     const baseUrl = String(body.baseUrl ?? '')
       .trim()
       .replace(/\/$/, '');
     const model = String(body.model ?? '').trim();
-    const submittedKey = cleanApiKey(body.apiKey);
-    const fallbackKey = existing
-      ? cleanApiKey(decryptReportAiKey(existing.apiKeyCiphertext))
-      : envReportAiConfig()?.apiKey;
-    const apiKey = submittedKey || fallbackKey || '';
+    let apiKey = cleanApiKey(body.apiKey);
+    // A replacement can recover a credential encrypted with an old key.
+    if (!apiKey) {
+      const existing = await repository.findOne({ where: { id: 'default' } });
+      apiKey = existing
+        ? cleanApiKey(decryptReportAiKey(existing.apiKeyCiphertext))
+        : (envReportAiConfig()?.apiKey ?? '');
+    }
     if (!baseUrl || !model || !apiKey)
       throw new BadRequestException('服务地址、API Key 和模型均不能为空');
     let parsed: URL;

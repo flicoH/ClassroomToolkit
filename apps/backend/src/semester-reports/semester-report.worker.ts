@@ -209,14 +209,22 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
       console.log(
         `[SemesterReportWorker] 开始处理报告生成任务 [id=${candidate.id}], 学生: ${candidate.studentName}, 模式: ${mode}, 阶段汇总: ${isStage}`,
       );
-      // Capture the selected period at execution time, including scheduled reports.
+      // Homework totals are supplemental and must not block AI generation.
       const homeworkProgress =
         mode === 'ai' &&
         candidate.studentId &&
         (isStage ||
           candidate.periodType === 'term' ||
           candidate.snapshot?.reportKind === 'term')
-          ? await readReportHomeworkProgress(this.dataSource, candidate)
+          ? await readReportHomeworkProgress(this.dataSource, candidate).catch(
+              (error: unknown) => {
+                console.warn(
+                  `[SemesterReportWorker] 作业统计读取失败 [id=${candidate.id}]，继续生成 AI 报告`,
+                  error instanceof Error ? error.message : '未知错误',
+                );
+                return undefined;
+              },
+            )
           : undefined;
       const content = await this.generate(candidate, mode);
       console.log(
