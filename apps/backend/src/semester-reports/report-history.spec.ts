@@ -9,6 +9,25 @@ import type {
 } from './semester-report.entity';
 
 describe('report history', () => {
+  it.each([
+    ['报告服务返回 HTTP 401: private-upstream-body', 'HTTP 401'],
+    [
+      '报告服务返回 HTTP 404: private-upstream-body',
+      '核对服务地址、模型 ID 和当前密钥的模型权限',
+    ],
+    ['AI 生成需要配置 REPORT_AI_BASE_URL', '未读取到可用的 AI 配置'],
+    ['报告服务网络连接失败或超时: private-network-info', '连接失败或超时'],
+    ['private-upstream-body', 'AI 报告生成失败'],
+  ])('shows a safe reason for a saved fallback event', (message, reason) => {
+    const dto = historyEventDto({
+      action: 'generation-fallback',
+      details: { message },
+    } as ReportEventEntity);
+    expect(dto.label).toBe('AI 生成失败，已使用模板');
+    expect(dto.description).toContain(reason);
+    expect(dto.description).not.toContain('private-');
+  });
+
   const row = () =>
     ({
       content: {

@@ -2747,21 +2747,59 @@ export class SemesterReportsService {
         );
     }
 
-    query.orderBy('sourceReport.periodStart', 'ASC').take(40);
-    const rows = await query.getMany();
+    // The JSON predicate can pull a large photo snapshot into filesort.
+    // Materialize only IDs and dates before sorting, as in the report list.
+    const matching = query
+      .clone()
+      .select('sourceReport.id', 'id')
+      .addSelect('sourceReport.periodStart', 'period_start')
+      .limit(Number.MAX_SAFE_INTEGER);
+    const ordered = await this.reports.manager
+      .createQueryBuilder()
+      .select('matched_sources.id', 'id')
+      .from(`(${matching.getQuery()})`, 'matched_sources')
+      .setParameters(matching.getParameters())
+      .orderBy('matched_sources.period_start', 'ASC')
+      .addOrderBy('matched_sources.id', 'ASC')
+      .limit(40)
+      .getRawMany<{ id: string }>();
+    if (!ordered.length) return [];
+    const { entities, raw } = await query
+      .select([
+        'sourceReport.id',
+        'sourceReport.periodStart',
+        'sourceReport.periodEnd',
+      ])
+      .addSelect(
+        `JSON_OBJECT(
+          'content', JSON_EXTRACT(sourceReport.content, '$.growthAssessment'),
+          'teacher', JSON_EXTRACT(sourceReport.snapshot, '$.teacherInput.growthAssessment')
+        )`,
+        'growth_sources',
+      )
+      .andWhereInIds(ordered.map(({ id }) => id))
+      .getRawAndEntities<{
+        growth_sources: { content?: unknown; teacher?: unknown } | string;
+      }>();
+    const rows = new Map(
+      entities.map((row, index) => [
+        row.id,
+        { row, growth: raw[index]!.growth_sources },
+      ]),
+    );
     const keys = [
       'learningReadiness',
       'communicationCooperation',
       'independenceRules',
       'overallUnderstanding',
     ] as const;
-    return rows.flatMap((row) => {
-      const contentGrowth = row.content?.growthAssessment;
-      const teacherGrowth = (
-        row.snapshot?.teacherInput as
-          | { growthAssessment?: Record<string, unknown> }
-          | undefined
-      )?.growthAssessment;
+    return ordered.flatMap(({ id }) => {
+      const match = rows.get(id);
+      if (!match) return [];
+      const { row, growth } = match;
+      const { content: contentGrowth, teacher: teacherGrowth } = (
+        typeof growth === 'string' ? JSON.parse(growth) : growth
+      ) as { content?: unknown; teacher?: Record<string, unknown> };
       const contentSource =
         contentGrowth && typeof contentGrowth === 'object'
           ? (contentGrowth as Record<string, unknown>)

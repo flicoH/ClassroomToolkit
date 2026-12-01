@@ -25,6 +25,7 @@ const labels: Record<string, string> = {
   'generation-started': '开始生成报告',
   'generation-succeeded': '报告生成成功',
   'generation-failed': '报告生成失败',
+  'generation-fallback': 'AI 生成失败，已使用模板',
   'report-retried': '重试生成报告',
   'draft-edited': '编辑报告草稿',
   'draft-subjects-added': '添加报告学科',
@@ -295,6 +296,11 @@ const stateChanges: Record<
     before: '生成中',
     after: '生成失败',
   },
+  'generation-fallback': {
+    field: '报告状态',
+    before: '生成中',
+    after: '待审核草稿（模板生成）',
+  },
   'report-retried': {
     field: '报告状态',
     before: '生成失败',
@@ -318,6 +324,23 @@ const stateChanges: Record<
   'share-revoked': { field: '家长分享链接', before: '可用', after: '已撤销' },
 };
 
+function fallbackDescription(message: unknown) {
+  // Only expose known diagnostics. Provider error bodies may contain sensitive data.
+  if (typeof message === 'string') {
+    const status = /^报告服务返回 HTTP ([45]\d{2})\b/.exec(message)?.[1];
+    if (status === '404')
+      return 'AI 服务返回 HTTP 404。请核对服务地址、模型 ID 和当前密钥的模型权限。';
+    if (status) return `AI 服务返回 HTTP ${status}。`;
+    if (/^(AI 生成需要配置|未配置报告生成服务)/.test(message))
+      return '未读取到可用的 AI 配置。';
+    if (message.startsWith('报告服务网络连接失败或超时'))
+      return 'AI 服务连接失败或超时。';
+    if (/^报告服务(未返回有效|返回无效)/.test(message))
+      return 'AI 服务返回的正文无法用于生成报告。';
+  }
+  return 'AI 报告生成失败，详细原因见后端记录。';
+}
+
 /** Expose Chinese comparisons without raw snapshots, source IDs, photo bytes
  * or sharing credentials. */
 export function historyEventDto(
@@ -333,9 +356,12 @@ export function historyEventDto(
     action: event.action,
     label: labels[event.action] ?? '其他报告操作',
     createdAt: event.createdAt,
-    description: revision
-      ? '已保存报告版本，可查看修改内容。'
-      : '此记录未保存历史版本，无法从该记录恢复。',
+    description:
+      event.action === 'generation-fallback'
+        ? fallbackDescription(event.details?.message)
+        : revision
+          ? '已保存报告版本，可查看修改内容。'
+          : '此记录未保存历史版本，无法从该记录恢复。',
     changes,
     canRestoreBefore: Boolean(revision?.before?.content),
     canRestoreAfter: Boolean(revision?.after.content),

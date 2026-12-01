@@ -311,6 +311,7 @@ describe('generated report history', () => {
 
   it.each([
     'success',
+    'config unavailable on second read',
     'homework unavailable',
     'upstream rejected',
     'unauthorized',
@@ -326,13 +327,17 @@ describe('generated report history', () => {
         REPORT_AI_API_KEY: 'stale-env-key',
         REPORT_AI_MODEL: 'env-model',
       });
-      const settings = {
-        findOne: jest.fn().mockResolvedValue({
-          baseUrl: 'https://db.example.test/v1',
-          model: 'report-model',
-          apiKeyCiphertext: encryptReportAiKey('rotated-key'),
-        }),
+      const configured = {
+        baseUrl: 'https://db.example.test/v1',
+        model: 'report-model',
+        apiKeyCiphertext: encryptReportAiKey('rotated-key'),
       };
+      const settings = { findOne: jest.fn().mockResolvedValue(configured) };
+      if (scenario === 'config unavailable on second read') {
+        settings.findOne
+          .mockResolvedValueOnce(configured)
+          .mockRejectedValue(new Error('AI 配置读取失败'));
+      }
       const candidate = {
         id: 'stage-report',
         teacherId: 'teacher',
@@ -442,9 +447,9 @@ describe('generated report history', () => {
         snapshot: {
           generationMode: 'ai',
           homeworkProgress:
-            scenario === 'success'
-              ? { completed: 0, unfinished: 0 }
-              : undefined,
+            scenario === 'homework unavailable'
+              ? undefined
+              : { completed: 0, unfinished: 0 },
         },
       });
     },

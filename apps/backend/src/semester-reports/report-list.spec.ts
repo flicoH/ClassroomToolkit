@@ -513,34 +513,67 @@ describe('report list metadata query', () => {
     expect(tasks[0].endDate).toBe('2026-10-30');
   });
 
-  it('collects stage four-dimension sources from existing report text without score data', async () => {
+  function growthSourceQuery(
+    entities: Array<{ id: string; periodStart: Date; periodEnd: Date }>,
+    growth: unknown,
+  ) {
     const query = {
       where: jest.fn().mockReturnThis(),
       andWhere: jest.fn().mockReturnThis(),
+      select: jest.fn().mockReturnThis(),
+      addSelect: jest.fn().mockReturnThis(),
+      andWhereInIds: jest.fn().mockReturnThis(),
+      clone: jest.fn().mockReturnValue({
+        select: jest.fn().mockReturnThis(),
+        addSelect: jest.fn().mockReturnThis(),
+        limit: jest.fn().mockReturnThis(),
+        getQuery: jest.fn().mockReturnValue('SELECT id, period_start'),
+        getParameters: jest.fn().mockReturnValue({}),
+      }),
+      getRawAndEntities: jest.fn().mockResolvedValue({
+        entities,
+        raw: entities.map(() => ({ growth_sources: growth })),
+      }),
+    };
+    const sorted = {
+      select: jest.fn().mockReturnThis(),
+      from: jest.fn().mockReturnThis(),
+      setParameters: jest.fn().mockReturnThis(),
       orderBy: jest.fn().mockReturnThis(),
-      take: jest.fn().mockReturnThis(),
-      getMany: jest.fn().mockResolvedValue([
+      addOrderBy: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      getRawMany: jest
+        .fn()
+        .mockResolvedValue(entities.map(({ id }) => ({ id }))),
+    };
+    return { query, sorted };
+  }
+
+  it('collects stage four-dimension sources from existing report text without score data', async () => {
+    const { query, sorted } = growthSourceQuery(
+      [
         {
           id: 'weekly-1',
           periodStart: new Date('2026-10-01T00:00:00+08:00'),
           periodEnd: new Date('2026-10-08T00:00:00+08:00'),
-          snapshot: { scoreSummary: { net: 99 } },
-          content: {
-            growthAssessment: {
-              learningReadiness: '能够主动准备学习用品。',
-              communicationCooperation: '能够倾听同伴表达。',
-              independenceRules: '能够遵守课堂约定。',
-              overallUnderstanding: '本周状态稳定。',
-            },
-          },
         },
-      ]),
-    };
+      ],
+      JSON.stringify({
+        content: { learningReadiness: '能够主动准备学习用品。', score: 99 },
+        teacher: {
+          learningReadiness: '旧文字',
+          communicationCooperation: '能够倾听同伴表达。',
+        },
+      }),
+    );
     const service = new SemesterReportsService(
       {} as never,
       {} as never,
       {} as never,
-      { createQueryBuilder: jest.fn().mockReturnValue(query) } as never,
+      {
+        manager: { createQueryBuilder: jest.fn().mockReturnValue(sorted) },
+        createQueryBuilder: jest.fn().mockReturnValue(query),
+      } as never,
       {} as never,
       {} as never,
       {} as never,
@@ -567,53 +600,41 @@ describe('report list metadata query', () => {
         reportId: 'weekly-1',
         growthAssessment: expect.objectContaining({
           learningReadiness: '能够主动准备学习用品。',
+          communicationCooperation: '能够倾听同伴表达。',
         }),
       }),
     ]);
     expect(JSON.stringify(sources)).not.toContain('99');
+    expect(sorted.limit).toHaveBeenCalledWith(40);
+    expect(query.andWhereInIds).toHaveBeenCalledWith(['weekly-1']);
   });
 
   it('restricts stage reports to only read weekly reports and semester reports to only read stage summaries', async () => {
-    const stageQuery = {
-      where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(),
-      orderBy: jest.fn().mockReturnThis(),
-      take: jest.fn().mockReturnThis(),
-      getMany: jest.fn().mockResolvedValue([
+    const stage = growthSourceQuery(
+      [
         {
           id: 'weekly-only',
           periodStart: new Date('2026-10-01T00:00:00+08:00'),
           periodEnd: new Date('2026-10-08T00:00:00+08:00'),
-          content: {
-            growthAssessment: {
-              learningReadiness: '周报评价良好',
-            },
-          },
         },
-      ]),
-    };
-    const termQuery = {
-      where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(),
-      orderBy: jest.fn().mockReturnThis(),
-      take: jest.fn().mockReturnThis(),
-      getMany: jest.fn().mockResolvedValue([
+      ],
+      { content: { learningReadiness: '周报评价良好' } },
+    );
+    const term = growthSourceQuery(
+      [
         {
           id: 'stage-summary-1',
           periodStart: new Date('2026-10-01T00:00:00+08:00'),
           periodEnd: new Date('2026-10-31T00:00:00+08:00'),
-          content: {
-            growthAssessment: {
-              learningReadiness: '阶段汇总评价良好',
-            },
-          },
         },
-      ]),
-    };
+      ],
+      { content: { learningReadiness: '阶段汇总评价良好' } },
+    );
 
-    let activeQuery = stageQuery;
+    let active = stage;
     const reports = {
-      createQueryBuilder: jest.fn(() => activeQuery),
+      manager: { createQueryBuilder: jest.fn(() => active.sorted) },
+      createQueryBuilder: jest.fn(() => active.query),
     };
     const service = new SemesterReportsService(
       {} as never,
@@ -637,7 +658,6 @@ describe('report list metadata query', () => {
     };
 
     // 1. 阶段报告：只读取周报 (targetKind = 'stage')
-    activeQuery = stageQuery;
     const stageSources = await internals.stageGrowthAssessmentSources(
       { id: 'student-1' },
       new Date('2026-10-01T00:00:00+08:00'),
@@ -646,16 +666,16 @@ describe('report list metadata query', () => {
     );
     expect(stageSources).toHaveLength(1);
     expect(stageSources[0].reportId).toBe('weekly-only');
-    expect(stageQuery.andWhere).toHaveBeenCalledWith(
+    expect(stage.query.andWhere).toHaveBeenCalledWith(
       'sourceReport.period_type = :periodType',
       { periodType: 'week' },
     );
-    expect(stageQuery.andWhere).toHaveBeenCalledWith(
+    expect(stage.query.andWhere).toHaveBeenCalledWith(
       "COALESCE(JSON_UNQUOTE(JSON_EXTRACT(sourceReport.snapshot, '$.reportKind')), '') != 'stage'",
     );
 
     // 2. 学期报告：只读取阶段汇总报告 (targetKind = 'term')
-    activeQuery = termQuery;
+    active = term;
     const termSources = await internals.stageGrowthAssessmentSources(
       { id: 'student-1' },
       new Date('2026-09-01T00:00:00+08:00'),
@@ -664,7 +684,7 @@ describe('report list metadata query', () => {
     );
     expect(termSources).toHaveLength(1);
     expect(termSources[0].reportId).toBe('stage-summary-1');
-    expect(termQuery.andWhere).toHaveBeenCalledWith(
+    expect(term.query.andWhere).toHaveBeenCalledWith(
       "(JSON_UNQUOTE(JSON_EXTRACT(sourceReport.snapshot, '$.reportKind')) = 'stage' OR JSON_UNQUOTE(JSON_EXTRACT(sourceReport.snapshot, '$.scheduledTask')) IS NOT NULL)",
     );
   });

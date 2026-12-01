@@ -254,7 +254,10 @@ describe('Semester reports AI report permission checks', () => {
         .mockResolvedValue({ summary: '测试周报' } as never);
 
       await worker.run();
-      expect(generateSpy).toHaveBeenCalledWith(weeklyReport, 'template');
+      expect(generateSpy.mock.calls[0]?.slice(0, 2)).toEqual([
+        weeklyReport,
+        'template',
+      ]);
     });
   });
 });

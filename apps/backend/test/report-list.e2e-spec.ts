@@ -42,7 +42,7 @@ suite('report list MySQL large snapshots', () => {
     await runner.query(`CREATE TEMPORARY TABLE semester_reports (
       id VARCHAR(64) PRIMARY KEY, teacher_id VARCHAR(64), term_id VARCHAR(64), subject_id VARCHAR(64),
       student_id VARCHAR(64), student_name VARCHAR(100), class_name VARCHAR(100), period_type VARCHAR(16),
-      period_start DATETIME, period_end DATETIME, score_scope VARCHAR(16), snapshot JSON, content JSON,
+      period_start DATETIME, period_end DATETIME, score_scope VARCHAR(16), snapshot JSON, content JSON, ai_response JSON,
       status VARCHAR(24), keywords TEXT, teacher_observation TEXT, course_scope TEXT, error_message VARCHAR(500),
       created_at DATETIME, updated_at DATETIME, published_at DATETIME
     ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4`);
@@ -211,5 +211,39 @@ suite('report list MySQL large snapshots', () => {
       .get('/semester-reports/reports')
       .query({ startDate: '2026-10-19', endDate: '2026-10-18' })
       .expect(400);
+  });
+
+  it('collects ordered growth evidence from large report snapshots with a small sort buffer', async () => {
+    for (const [id, owner, date, status] of [
+      ['later', 'teacher', '2026-12-15', 'published'],
+      ['earlier', 'teacher', '2026-12-01', 'draft'],
+      ['foreign', 'other', '2026-12-01', 'published'],
+      ['deleted', 'teacher', '2026-12-01', 'deleted'],
+    ]) {
+      await runner.query(
+        `INSERT INTO semester_reports
+        (id, teacher_id, student_id, period_type, period_start, period_end, status, snapshot)
+        VALUES (?, ?, 'evidence-student', 'week', ?, DATE_ADD(?, INTERVAL 7 DAY), ?,
+          JSON_OBJECT('classroomPhoto', REPEAT('x', 1048576), 'teacherInput',
+            JSON_OBJECT('growthAssessment', JSON_OBJECT('learningReadiness', ?))))`,
+        [id, owner, date, date, status, id],
+      );
+    }
+    const internals = service as unknown as {
+      stageGrowthAssessmentSources(
+        student: { id: string },
+        start: Date,
+        end: Date,
+      ): Promise<
+        Array<{ reportId: string; growthAssessment: Record<string, string> }>
+      >;
+    };
+    const evidence = await internals.stageGrowthAssessmentSources(
+      { id: 'evidence-student' },
+      new Date('2026-11-30T00:00:00Z'),
+      new Date('2027-01-01T00:00:00Z'),
+    );
+    expect(evidence.map((item) => item.reportId)).toEqual(['earlier', 'later']);
+    expect(evidence[0]?.growthAssessment.learningReadiness).toBe('earlier');
   });
 });

@@ -28,7 +28,11 @@ import {
   formatShanghaiDate,
   type ReportGenerationMode,
 } from './report-generation';
-import { readReportAiConfig, resolveReportAiChatUrl } from './report-ai-config';
+import {
+  readReportAiConfig,
+  resolveReportAiChatUrl,
+  type ReportAiConfig,
+} from './report-ai-config';
 import { readReportHomeworkProgress } from './report-homework-progress';
 
 /** Report prose should speak directly about the student, not expose evidence labels. */
@@ -192,8 +196,10 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
         { taskId, reportId: candidate.id },
       );
     }
+    let aiConfig: ReportAiConfig | null = null;
     try {
-      const aiConfig = await readReportAiConfig(this.dataSource);
+      // Mode selection and the request must use the same credentials.
+      aiConfig = await readReportAiConfig(this.dataSource);
       const hasAiSettings = Boolean(aiConfig);
 
       // 手动填写的周报不调用 AI 生成，走本地 template 模式；阶段汇总报告在配置 AI 时强制走 AI 模式
@@ -226,7 +232,7 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
               },
             )
           : undefined;
-      const content = await this.generate(candidate, mode);
+      const content = await this.generate(candidate, mode, aiConfig);
       console.log(
         `[SemesterReportWorker] 报告生成任务成功 [id=${candidate.id}], 学生: ${candidate.studentName}`,
       );
@@ -313,12 +319,9 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
           });
           if (!current) return;
           current.content = fallbackContent;
-          const fallbackAiConfig = await readReportAiConfig(
-            this.dataSource,
-          ).catch(() => null);
           current.aiResponse = candidate.aiResponse ?? {
             model:
-              fallbackAiConfig?.model ||
+              aiConfig?.model ||
               process.env.REPORT_AI_MODEL ||
               process.env.KIMI_MODEL ||
               null,
@@ -686,6 +689,7 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
   private async generate(
     report: SemesterReportEntity,
     mode: ReportGenerationMode,
+    aiConfig?: ReportAiConfig | null,
   ) {
     const snapshot = report.snapshot ?? {};
     if (mode === 'template') {
@@ -693,7 +697,8 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
       validateGeneratedReportContent(content, snapshot);
       return content;
     }
-    const aiConfig = await readReportAiConfig(this.dataSource);
+    if (aiConfig === undefined)
+      aiConfig = await readReportAiConfig(this.dataSource);
     if (!aiConfig)
       throw new Error(
         '未配置报告生成服务（REPORT_AI_BASE_URL、REPORT_AI_API_KEY、REPORT_AI_MODEL 或 KIMI_* 环境变量）',

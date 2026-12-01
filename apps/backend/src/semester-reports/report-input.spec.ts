@@ -1573,15 +1573,12 @@ describe('report generation input', () => {
 
   it('allows scheduled tasks to queue more than 30 students (up to 200) for entire class', async () => {
     const { service, internals, reports } = setup();
-    const qb = {
-      where: jest.fn().mockReturnThis(),
-      andWhere: jest.fn().mockReturnThis(),
-      orderBy: jest.fn().mockReturnThis(),
-      addOrderBy: jest.fn().mockReturnThis(),
-      take: jest.fn().mockReturnThis(),
-      getMany: jest.fn().mockResolvedValue([]),
-    };
-    reports.createQueryBuilder = jest.fn().mockReturnValue(qb);
+    jest
+      .spyOn(
+        service as unknown as { stageGrowthAssessmentSources(): Promise<[]> },
+        'stageGrowthAssessmentSources',
+      )
+      .mockResolvedValue([]);
     const students35 = Array.from({ length: 35 }, (_, idx) => ({
       id: `stu-${idx + 1}`,
       name: `学生${idx + 1}`,
