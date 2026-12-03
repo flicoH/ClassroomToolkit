@@ -6,7 +6,7 @@
  * **********************************************************************************************
  * @Date: 2026-04-18 21:28:36
  * @LastEditors: flicoH
- * @LastEditTime: 2026-11-08 00:19:57
+ * @LastEditTime: 2026-12-03 15:53:01
  */
 "use client";
 
@@ -54,8 +54,8 @@ const menuItems: MenuItemData[] = [
   { name: "宠物积分", icon: CartoonPetPointsIcon, contentKey: "petPoints" },
   // 菜单“学期报告”直接进入新工作台；旧版路由映射仍保留兼容。
   // { name: "学期报告", icon: CartoonSemesterReportIcon, contentKey: "semesterReports" },
-  { name: "学期报告", icon: CartoonSemesterReportIcon, contentKey: "semesterReportStudio" },
-  { name: "学科报告", icon: CartoonSemesterReportIcon, contentKey: "subjectReports" },
+  // { name: "学期报告", icon: CartoonSemesterReportIcon, contentKey: "semesterReportStudio" },
+  // { name: "学科报告", icon: CartoonSemesterReportIcon, contentKey: "subjectReports" },
   { name: "扭蛋机", icon: CartoonGachaIcon, contentKey: "gachaMachine" },
   { name: "便签", icon: CartoonStickyNoteIcon, contentKey: "stickyNotes" },
   { name: "意见反馈", icon: MessageSquareHeart, contentKey: "feedback" }
