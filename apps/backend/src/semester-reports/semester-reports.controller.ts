@@ -17,12 +17,21 @@ import {
 import { type Observable } from 'rxjs';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Public } from '../auth/public.decorator';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import { SemesterReportsService } from './semester-reports.service';
 import { TrackFeature } from '../analytics/track-feature';
 
 @Controller('semester-reports')
+@RequireFeature('semester-reports')
 export class SemesterReportsController {
   constructor(private readonly reports: SemesterReportsService) {}
+
+  /** 返回学期报告选人所需的最小学生与宠物展示摘要，不要求宠物积分或学生管理权限。 */
+  @Get('student-options')
+  @Header('Cache-Control', 'no-store')
+  listStudentOptions() {
+    return this.reports.listStudentOptions();
+  }
 
   @Get('report-terms') listTerms() {
     return this.reports.listTerms();

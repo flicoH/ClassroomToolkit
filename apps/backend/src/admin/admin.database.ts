@@ -166,6 +166,9 @@ export class AdminDatabase {
 
       const businessTables = [
         'teacher_auth_sessions',
+        'teacher_password_reset_codes',
+        'teacher_email_bind_codes',
+        'teacher_feature_access',
         'teacher_feedback',
         'admin_report_ai_teacher_permissions',
         'countdown_states',

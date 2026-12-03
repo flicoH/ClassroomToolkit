@@ -1,4 +1,5 @@
 import { TrackFeature } from '../analytics/track-feature';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import {
   Body,
   Controller,
@@ -26,6 +27,7 @@ import {
 import { PetPointsService } from './pet-points.service';
 
 @Controller('pet-points')
+@RequireFeature('pet-points')
 export class PetPointsController {
   constructor(private readonly petPointsService: PetPointsService) {}
 

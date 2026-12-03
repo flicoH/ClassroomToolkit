@@ -1,6 +1,17 @@
 import { ref } from 'vue'
 /** 仅缓存用于展示的管理员资料；凭据保存在 HttpOnly Cookie 中，不写入浏览器存储。 */
 export const profile = ref<{ id: string; username: string } | null>(null)
+/** 保留服务端 HTTP 状态码与业务错误码，供页面区分 409 冲突等场景。 */
+export class ApiError extends Error {
+  status: number
+  code?: string
+  constructor(message: string, status: number, code?: string) {
+    super(message)
+    this.name = 'ApiError'
+    this.status = status
+    this.code = code
+  }
+}
 /** 管理请求统一走同源代理；有 body 时使用 POST，并附带后端要求的 CSRF 防护请求头。 */
 export async function api<T>(
   path: string,
@@ -25,7 +36,11 @@ export async function api<T>(
       profile.value = null
       window.dispatchEvent(new Event('admin-session-expired'))
     }
-    throw new Error(data.message || '请求失败')
+    throw new ApiError(
+      data.message || '请求失败',
+      response.status,
+      typeof data.code === 'string' ? data.code : undefined,
+    )
   }
   return data as T
 }
@@ -91,4 +106,24 @@ export interface Person {
   studentNo?: string
   gender?: string
   kind?: string
+}
+export interface FeatureCatalogItem {
+  key: string
+  name: string
+}
+export interface FeatureTrialItem {
+  featureKey: string
+  expiresAt: string
+  status: 'active' | 'expired'
+  remainingMs: number
+}
+export interface TeacherFeatureAccess {
+  teacherId: string
+  features: FeatureCatalogItem[]
+  allowedFeatureKeys: string[]
+  source: 'legacy' | 'trial' | 'explicit'
+  version: number
+  updatedAt: string | null
+  serverNow?: string
+  trials?: FeatureTrialItem[]
 }

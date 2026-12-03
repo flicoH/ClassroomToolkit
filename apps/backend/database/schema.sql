@@ -522,3 +522,47 @@ CREATE TABLE IF NOT EXISTS subject_report_subjects (
   INDEX idx_srs_teacher (teacher_id, enabled, name),
   INDEX idx_srs_term (teacher_id, term_id, enabled)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='学科报告专用学科配置';
+
+CREATE TABLE IF NOT EXISTS teacher_feature_access (
+  teacher_id VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '教师ID',
+  feature_keys JSON NOT NULL COMMENT '已授权功能标识数组，空数组表示全部禁用',
+  feature_expirations JSON NULL COMMENT '限时试用功能到期时间映射，管理员显式保存后清空为NULL',
+  version INT UNSIGNED NOT NULL DEFAULT 1 COMMENT '乐观锁版本号',
+  updated_by VARCHAR(64) NULL COMMENT '最近配置的管理员ID，注册初始化为NULL',
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '最近写入时间',
+  CONSTRAINT fk_teacher_feature_access_teacher
+    FOREIGN KEY (teacher_id) REFERENCES teacher_auth_teachers (id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教师账号功能使用权限配置表';
+
+CREATE TABLE IF NOT EXISTS teacher_password_reset_codes (
+  id VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '验证码记录ID',
+  teacher_id VARCHAR(64) NOT NULL COMMENT '教师ID',
+  email VARCHAR(128) NOT NULL COMMENT '规范化小写邮箱',
+  code_hash VARCHAR(128) NOT NULL COMMENT '6位验证码SHA-256摘要',
+  attempts INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '错误尝试次数',
+  expires_at DATETIME NOT NULL COMMENT '过期时间',
+  used_at DATETIME NULL COMMENT '已使用时间',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  INDEX idx_teacher_reset_email_created (email, created_at),
+  INDEX idx_teacher_reset_teacher_created (teacher_id, created_at),
+  CONSTRAINT fk_teacher_reset_codes_teacher
+    FOREIGN KEY (teacher_id) REFERENCES teacher_auth_teachers (id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教师忘记密码邮箱验证码表';
+
+CREATE TABLE IF NOT EXISTS teacher_email_bind_codes (
+  id VARCHAR(64) NOT NULL PRIMARY KEY COMMENT '绑定验证码记录ID',
+  teacher_id VARCHAR(64) NOT NULL COMMENT '教师ID',
+  email VARCHAR(128) NOT NULL COMMENT '待绑定规范化小写邮箱',
+  code_hash VARCHAR(128) NOT NULL COMMENT '6位验证码SHA-256摘要',
+  attempts INT UNSIGNED NOT NULL DEFAULT 0 COMMENT '错误尝试次数',
+  expires_at DATETIME NOT NULL COMMENT '过期时间',
+  used_at DATETIME NULL COMMENT '已使用时间',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP COMMENT '创建时间',
+  INDEX idx_teacher_email_bind_teacher_created (teacher_id, created_at),
+  INDEX idx_teacher_email_bind_email_created (email, created_at),
+  CONSTRAINT fk_teacher_email_bind_codes_teacher
+    FOREIGN KEY (teacher_id) REFERENCES teacher_auth_teachers (id)
+    ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COMMENT='教师绑定邮箱验证码表';

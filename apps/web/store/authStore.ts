@@ -18,6 +18,7 @@ interface AuthState {
   user: User | null;
   isLoading: boolean;
   setUser: (user: User | null) => void;
+  setEmailBindingRequired: (required: boolean) => void;
   setLoading: (loading: boolean) => void;
   logout: () => Promise<void>;
 }
@@ -36,6 +37,8 @@ export const useAuthStore = create<AuthState>()(
       user: null,
       isLoading: true,
       setUser: user => set({ user }),
+      setEmailBindingRequired: required =>
+        set(state => (state.user ? { user: { ...state.user, emailBindingRequired: required } } : state)),
       setLoading: loading => set({ isLoading: loading }),
       logout: async () => {
         pendingLogouts += 1;

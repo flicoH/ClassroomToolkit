@@ -16,6 +16,7 @@ import { StickyNotesModule } from './sticky-notes/sticky-notes.module';
 import { StudentsModule } from './students/students.module';
 import { TaskStatsModule } from './task-stats/task-stats.module';
 import { AuthModule } from './auth/auth.module';
+import { FeatureAccessModule } from './feature-access/feature-access.module';
 import { FeedbackModule } from './feedback/feedback.module';
 import { SemesterReportsModule } from './semester-reports/semester-reports.module';
 import { SubjectReportsModule } from './subject-reports/subject-reports.module';
@@ -38,6 +39,7 @@ import { SubjectReportsModule } from './subject-reports/subject-reports.module';
       charset: 'utf8mb4',
     }),
     AnalyticsModule,
+    FeatureAccessModule,
     AdminModule,
     AuthModule,
     FeedbackModule,

@@ -610,7 +610,7 @@ export function TaskStats() {
   useEffect(() => {
     void Promise.allSettled([
       request<TaskItem[], TaskItem[]>("/api/task-stats"),
-      request<ClassRoom[], ClassRoom[]>("/api/classes")
+      request<ClassRoom[], ClassRoom[]>("/api/feature-access/classrooms")
     ]).then(([tasksResult, classesResult]) => {
       if (tasksResult.status === "fulfilled") {
         setTasks(

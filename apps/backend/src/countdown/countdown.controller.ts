@@ -1,9 +1,11 @@
 import { TrackFeature } from '../analytics/track-feature';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import { Body, Controller, Get, Patch, Post } from '@nestjs/common';
 import { UpdateCountdownDto } from './countdown.dto';
 import { CountdownService } from './countdown.service';
 
 @Controller('countdown')
+@RequireFeature('countdown')
 export class CountdownController {
   constructor(private readonly countdownService: CountdownService) {}
 

@@ -1,15 +1,24 @@
-import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  Optional,
+} from '@nestjs/common';
 import { AnalyticsDatabase } from './analytics.database';
 import { RecordFeatureOpenDto } from './analytics.dto';
 import { FEATURES } from './features';
 import type { EventKind } from './analytics.types';
+import { FeatureAccessService } from '../feature-access/feature-access.service';
 import { createHash, randomUUID } from 'node:crypto';
 @Injectable()
 export class AnalyticsService {
   private readonly logger = new Logger(AnalyticsService.name);
   /** 注入事件持久层，将客户端校验、去重键生成与数据库写入分离。 */
-  constructor(private readonly database: AnalyticsDatabase) {}
-  /** 校验客户端上报边界；有效使用只能从后端业务成功点采集。 */
+  constructor(
+    private readonly database: AnalyticsDatabase,
+    @Optional() private readonly featureAccess?: FeatureAccessService,
+  ) {}
+  /** 校验客户端上报边界与功能授权；未授权功能的打开事件拒绝上报，不计入有效使用。 */
   async recordOpen(teacherId: string, body: RecordFeatureOpenDto) {
     if (
       !body ||
@@ -20,6 +29,9 @@ export class AnalyticsService {
       !/^[a-f0-9-]{36}$/i.test(body.eventId)
     ) {
       throw new BadRequestException('无效的功能事件');
+    }
+    if (this.featureAccess) {
+      await this.featureAccess.assertFeatureAccess(teacherId, body.feature);
     }
     return {
       accepted: await this.record(

@@ -14,12 +14,21 @@ import {
 } from '@nestjs/common';
 import { FileInterceptor } from '@nestjs/platform-express';
 import { Public } from '../auth/public.decorator';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import { SubjectReportsService } from './subject-reports.service';
 import { TrackFeature } from '../analytics/track-feature';
 
 @Controller('subject-reports')
+@RequireFeature('subject-reports')
 export class SubjectReportsController {
   constructor(private readonly reports: SubjectReportsService) {}
+
+  /** 返回学科报告选人所需的最小学生与宠物展示摘要，不要求宠物积分或学生管理权限。 */
+  @Get('student-options')
+  @Header('Cache-Control', 'no-store')
+  listStudentOptions() {
+    return this.reports.listStudentOptions();
+  }
 
   @Get('report-terms')
   listTerms() {

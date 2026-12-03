@@ -413,7 +413,7 @@ export function SubjectReportStudioView() {
     Promise.all([
       request<Term[], Term[]>(`${base}/report-terms`).catch(() => undefined),
       request<Subject[], Subject[]>(`${base}/report-subjects`).catch(() => undefined),
-      request<{ students: Student[] }, { students: Student[] }>("/api/pet-points").catch(() => undefined),
+      request<{ students: Student[] }, { students: Student[] }>(`${base}/student-options`).catch(() => undefined),
       request<CourseDocument[], CourseDocument[]>(`${base}/course-documents`).catch(() => undefined)
     ]).then(([termsData, subjectsData, petData, docsData]) => {
       if (!alive) return;

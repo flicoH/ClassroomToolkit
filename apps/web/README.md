@@ -133,6 +133,10 @@ OPEN_BROWSER=0 pnpm --filter ClassRoomToolkitWeb dev
 
 退出登录时，`POST /api/logout` 会请求 Backend 撤销服务端会话，并始终清除浏览器认证 Cookie。撤销请求最多等待 1.5 秒；Backend 连接失败或超时不会阻止本地退出，遗留的服务端会话会按后端过期时间自动失效。
 
+注册教师账号时「邮箱」为必填项（拒绝 `@example.com` 等示例占位域，用于找回密码）。登录页提供「忘记密码？」入口：输入注册邮箱并通过 `POST /api/forgot-password/send-code` 获取 6 位数字验证码（60 秒冷却），提交 `POST /api/forgot-password/reset` 校验通过后将密码重置为 `123456` 并明确提示用户尽快登录修改密码；登录后可在左下角「开始 → 修改密码」弹窗中通过 `POST /api/change-password` 自助修改登录密码（项目内弹窗，支持 Esc 关闭，无原生浏览器弹窗）。
+
+历史旧账号登录后若尚未绑定真实邮箱（例如历史默认的 `@example.com` 占位邮箱，通过登录响应、`GET /api/me` 同步或业务请求返回 `403 EMAIL_BINDING_REQUIRED` 判定），Web 端会立即关闭已打开业务窗口并展示全屏阻断式 `BindEmailModal` 弹窗，强制教师输入真实邮箱并通过 `POST /api/bind-email/send-code` 获取 6 位验证码，再经 `POST /api/bind-email/confirm` 验证绑定成功后才解锁桌面（弹窗保留「退出登录」出口且不使用浏览器原生弹窗）。
+
 认证失败的常见状态：
 
 - `400`：账号、密码或其他输入的类型、空值、长度不符合要求。
@@ -167,3 +171,12 @@ IP 封禁也适用于已有 Web 会话：仅在发送请求时校验，命中时
 
 - **编辑弹窗交互**：草稿编辑弹窗（`DraftEditModal`）支持选择第 1 张与第 2 张课堂照片上传或删除，并在右侧 1:1 预览中即时联动更新。
 - **动态路由与 BFF 容错**：编辑弹窗根据报告类型动态调用 `/api/subject-reports/reports/:id/classroom-photo`；Next.js API 代理同时对旧请求进行 transparent fallback，若向 `/api/semester-reports/.../classroom-photo` 请求返回 404，会自动克隆请求流重试 `/subject-reports`，避免未刷新页面的存量标签页报错。
+
+### 账号功能授权与受限窗口
+
+桌面保留全部功能菜单入口；每个教师账号可使用的业务功能由服务端权限快照控制，Web 端通过以下机制实现统一拦截与中途撤权：
+
+- **同源无缓存 BFF 与纯内存快照**：新增 `GET /api/feature-access` 与只读上下文代理 `GET /api/feature-access/classrooms`，统一返回 `Cache-Control: no-store` 且拒绝 `?teacherId` 参数。权限快照仅保存在 `store/featureAccessStore.ts` 内存中（绝不写入 `localStorage` / `sessionStorage`），并在切换账号、退出登录、401 过期或 IP 封禁时同步清空并关闭旧账号窗口，按请求序号与 `teacherId` 丢弃晚到的旧账号响应。
+- **挂载前权限闸门与受限窗口壳**：`FeatureAccessGate` 在业务组件挂载前完成服务端校验，覆盖菜单点击、任务栏最小化还原、便签多窗口（`stickyNoteQuick-*`）、历史报告入口与 `resumeReport=1` 草稿恢复。校验中、未开通或校验失败（含网络异常/畸形响应，默认失败关闭）均绝不挂载业务组件，杜绝初始化写请求、定时器、音效、快捷键或统计上报。未授权窗口显示「该账号暂未开通此功能，请联系系统管理员」；新账号 14 天试用中的学期报告/学科报告在桌面图标展示试用剩余角标并在窗口顶部展示剩余时长与到期时间，到达截止时间后自动复核卸载并显示「该功能的 14 天试用已到期，请联系系统管理员开通」及到期时间。受限窗口均隐藏最小化/最大化按钮并禁用拖拽，仅保留关闭按钮，支持按 `Escape` 关闭最顶层受限窗口并还原焦点。
+- **在线撤权、失焦复核与错误隔离**：有打开的业务窗口时，标签页可见期间每 30 秒刷新权限快照；标签页隐藏或失焦后再次返回时先暂停业务计时/音效（如计时器）并遮断交互，复核通过后再恢复。业务请求收到 `403 FEATURE_ACCESS_DENIED` 或 SSE 收到 `feature_access_denied` 时，不清认证 Cookie、不触发 401 登录恢复或通用“没有权限访问”提示，立即关闭 SSE 阻止自动重连，并卸载对应功能的全部打开窗口且提示「该功能权限已变更，当前未保存的内容不会自动提交」。
+- **跨功能只读数据解耦**：任务统计、座位表和宠物积分改为调用 `/api/feature-access/classrooms` 读取班级名册；学期报告工作台与旧版学期报告改为调用 `/api/semester-reports/student-options`；学科报告工作台改为调用 `/api/subject-reports/student-options`，不再跨功能请求 `/api/classes` 或 `/api/pet-points`。部署时先完成 Backend 迁移与更新，再发布 Web。

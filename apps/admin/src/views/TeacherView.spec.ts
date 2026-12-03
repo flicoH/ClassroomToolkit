@@ -1,4 +1,4 @@
-import { flushPromises, shallowMount } from '@vue/test-utils'
+import { flushPromises, mount, shallowMount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import TeacherView from './TeacherView.vue'
 import { api } from '../lib/api'
@@ -312,6 +312,35 @@ describe('Teacher AI report permission toggle', () => {
     expect(wrapper.text()).toContain('已成功撤销该教师的 AI 汇总报告使用权限')
     const updatedBadges = wrapper.findAll('.status-badge')
     expect(updatedBadges.some((b) => b.text() === '未授权')).toBe(true)
+    expect(wrapper.text()).toContain('使用 AI 阶段汇总还需要开通学期报告')
+    wrapper.unmount()
+  })
+
+  it('loads feature access independently even when teacher stats fail', async () => {
+    vi.mocked(api).mockImplementation(async (path) => {
+      if (path === 'teachers/teacher-1/feature-access') {
+        return {
+          teacherId: 'teacher-1',
+          features: [{ key: 'countdown', name: '计时器' }],
+          allowedFeatureKeys: ['countdown'],
+          source: 'explicit',
+          version: 1,
+          updatedAt: '2026-12-03T08:00:00.000Z',
+        } as never
+      }
+      throw new Error('统计查询失败')
+    })
+
+    const wrapper = mount(TeacherView, {
+      global: {
+        stubs: { RouterLink: true, BaseChart: true, DateRange: true, PaginationBar: true },
+      },
+    })
+    await flushPromises()
+
+    expect(wrapper.text()).toContain('统计查询失败')
+    expect(wrapper.text()).toContain('功能使用权限')
+    expect(wrapper.find('input[value="countdown"]').exists()).toBe(true)
     wrapper.unmount()
   })
 })

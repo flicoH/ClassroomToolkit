@@ -40,16 +40,35 @@ describe('Admin and analytics integration (migrated MySQL)', () => {
     cookie = login.headers['set-cookie'] as unknown as string[];
     const teacher = await request(app.getHttpServer())
       .post('/auth/teacher/register')
-      .send({ username, password, name: '统计测试教师' })
+      .send({
+        username,
+        password,
+        name: '统计测试教师',
+        email: `${username}@school.edu.cn`,
+      })
       .expect(201);
     teacherId = teacher.body.id;
     teacherToken = teacher.body.token;
+    // 新注册教师默认所有功能未授权；管理后台先为其开通统计测试所需的功能。
+    await request(app.getHttpServer())
+      .post(`/admin/teachers/${encodeURIComponent(teacherId)}/feature-access`)
+      .set('Cookie', cookie)
+      .set('X-Admin-Request', '1')
+      .send({
+        allowedFeatureKeys: ['students', 'sticky-notes'],
+        expectedVersion: 1,
+      })
+      .expect(200);
   });
   afterAll(async () => {
     if (db) {
       await db.query(
         'DELETE FROM analytics_events WHERE teacher_id IN (?, ?)',
         [teacherId, extraTeacher],
+      );
+      await db.query(
+        'DELETE FROM teacher_feature_access WHERE teacher_id = ?',
+        [teacherId],
       );
       await db.query('DELETE FROM sticky_notes_notes WHERE teacher_id = ?', [
         teacherId,
@@ -60,6 +79,10 @@ describe('Admin and analytics integration (migrated MySQL)', () => {
       await db.query('DELETE FROM teacher_auth_sessions WHERE teacher_id = ?', [
         teacherId,
       ]);
+      await db.query(
+        'DELETE FROM teacher_email_bind_codes WHERE teacher_id = ?',
+        [teacherId],
+      );
       await db.query('DELETE FROM teacher_auth_teachers WHERE id = ?', [
         teacherId,
       ]);

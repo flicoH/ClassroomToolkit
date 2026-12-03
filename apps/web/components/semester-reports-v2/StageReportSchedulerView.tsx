@@ -2,6 +2,8 @@
 
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Sparkles, Clock, Cloud, Play, CheckCircle2, Trash2, Edit3, Plus, X, FileText } from "lucide-react";
+import { useAuthStore } from "@/store/authStore";
+import { useFeatureAccessStore } from "@/store/featureAccessStore";
 import request from "@/lib/request";
 import type { Student, StageScheduledTask, Subject, Term } from "./types";
 
@@ -278,6 +280,17 @@ export function StageReportSchedulerView({
     eventSource.onmessage = event => {
       try {
         const payload = JSON.parse(event.data);
+        if (payload?.type === "feature_access_denied") {
+          // 服务端撤权后立即关闭连接取消自动重连，并切换窗口为受限态。
+          eventSource.close();
+          useFeatureAccessStore
+            .getState()
+            .handleFeatureDenied(useAuthStore.getState().user?.id ?? null, payload.featureKey || "semester-reports", {
+              reason: payload.reason ?? null,
+              expiredAt: payload.expiredAt ?? null
+            });
+          return;
+        }
         if (payload?.type === "tasks_sync" && Array.isArray(payload.tasks)) {
           applyTasksUpdate(payload.tasks as ScheduledTaskResponse[]);
         }
@@ -287,7 +300,11 @@ export function StageReportSchedulerView({
     };
 
     eventSource.onerror = () => {
-      // 浏览器 EventSource 在连接中断时会自动按退避算法自动重连
+      // 权限已被撤销时停止重连，避免反复建立被拒的长连接。
+      const store = useFeatureAccessStore.getState();
+      if (store.snapshotStatus === "ready" && !store.allowedFeatureKeys.includes("semester-reports")) {
+        eventSource.close();
+      }
     };
 
     return () => {

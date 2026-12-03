@@ -1,4 +1,5 @@
 import { TrackFeature } from '../analytics/track-feature';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import { Body, Controller, Get, Param, Patch, Post } from '@nestjs/common';
 import {
   AssignSeatDto,
@@ -9,6 +10,7 @@ import {
 import { SeatingChartService } from './seating-chart.service';
 
 @Controller('seating-charts')
+@RequireFeature('seating-chart')
 export class SeatingChartController {
   constructor(private readonly seatingChartService: SeatingChartService) {}
 

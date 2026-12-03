@@ -8,7 +8,9 @@ it.each([
   ["subjectReports", "subject-reports"],
   ["semesterReportStudio", "semester-reports"],
   ["semesterReports", "semester-reports"],
-  ["semesterReportsV2", "semester-reports"]
+  ["semesterReportsV2", "semester-reports"],
+  ["feedback", "feedback"],
+  ["stickyNoteQuick-123", "sticky-notes"]
 ])("tracks %s opens as %s", (contentKey, feature) => {
   const send = vi.fn().mockResolvedValue({ ok: true });
   vi.stubGlobal("fetch", send);

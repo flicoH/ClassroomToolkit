@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { CartoonSemesterReportIcon } from "@/components/icons/CartoonAppIcons";
 import request from "@/lib/request";
+import { useFeatureAccessStore } from "@/store/featureAccessStore";
 import { copyText } from "@/lib/clipboard";
 import { createUuid } from "@/lib/id";
 import {
@@ -379,6 +380,7 @@ export function SemesterReports({ version = "v1" }: { version?: "v1" | "v2" }) {
       }
     };
     const onFocus = () => {
+      if (useFeatureAccessStore.getState().tabSuspended) return;
       void refresh();
     };
     const timer = setInterval(onFocus, 5000);
@@ -436,7 +438,7 @@ export function SemesterReports({ version = "v1" }: { version?: "v1" | "v2" }) {
         const [t, s, p, r, d] = await Promise.all([
           request.get<Term[], Term[]>(`${base}/report-terms`),
           request.get<Subject[], Subject[]>(`${base}/report-subjects`),
-          request.get<{ students: Student[] }, { students: Student[] }>("/api/pet-points"),
+          request.get<{ students: Student[] }, { students: Student[] }>(`${base}/student-options`),
           Promise.all(
             Array.from({ length: pages }, (_, page) =>
               request.get<Report[], Report[]>(`${base}/reports`, {
@@ -530,6 +532,7 @@ export function SemesterReports({ version = "v1" }: { version?: "v1" | "v2" }) {
   // PDF 解析与报告生成由后台异步执行；仅有未完成任务时刷新，网络失败保留现有列表。
   useEffect(() => {
     const timer = setInterval(() => {
+      if (useFeatureAccessStore.getState().tabSuspended) return;
       if (
         reports.some(r => r.status === "queued" || r.status === "generating") ||
         documents.some(d => d.status === "queued" || d.status === "parsing")

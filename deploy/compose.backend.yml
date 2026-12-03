@@ -36,6 +36,12 @@ x-backend-environment: &backend-environment
   REPORT_SHARE_ENCRYPTION_KEY: ${REPORT_SHARE_ENCRYPTION_KEY:-}
   REPORT_PUBLIC_BASE_URL: ${REPORT_PUBLIC_BASE_URL:?Set the publicly accessible website root URL}
   SEMESTER_REPORT_STORAGE_DIR: /app/data/semester-reports
+  SMTP_HOST: ${SMTP_HOST:-smtp.qq.com}
+  SMTP_PORT: ${SMTP_PORT:-465}
+  SMTP_SECURE: ${SMTP_SECURE:-true}
+  SMTP_USER: ${SMTP_USER:-}
+  SMTP_PASS: ${SMTP_PASS:-}
+  SMTP_FROM: ${SMTP_FROM:-}
 
 services:
   docling-parser:

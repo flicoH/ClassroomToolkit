@@ -15,6 +15,7 @@
     "db:repair-pet-scores": "pnpm run build && node dist/database/scripts/repair-corrupted-pet-scores.js",
     "db:backfill-token-calls": "pnpm run build && node dist/database/scripts/backfill-report-token-calls.js",
     "db:backfill-token-calls:dry-run": "pnpm run build && node dist/database/scripts/backfill-report-token-calls.js --dry-run",
+    "db:revoke-report-features": "pnpm run build && node dist/database/scripts/revoke-report-features.js",
     "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
     "start": "nest start",
     "dev": "nest start --watch --path tsconfig.dev.json --host 0.0.0.0",

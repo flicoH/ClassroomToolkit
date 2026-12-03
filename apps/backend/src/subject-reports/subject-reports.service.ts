@@ -15,6 +15,7 @@ import {
 } from 'node:crypto';
 import { EntityManager, IsNull, Repository } from 'typeorm';
 import { TeacherContext } from '../auth/teacher-context';
+import { FeatureAccessService } from '../feature-access/feature-access.service';
 import { SemesterReportsService } from '../semester-reports/semester-reports.service';
 import {
   SubjectReportEntity,
@@ -103,7 +104,26 @@ export class SubjectReportsService implements OnModuleInit {
     @Optional()
     @InjectRepository(ReportSubjectEntity)
     private readonly semesterSubjects?: Repository<ReportSubjectEntity>,
+    @Optional()
+    private readonly featureAccess?: FeatureAccessService,
   ) {}
+
+  /** 返回学科报告选人所需的最小学生与宠物展示摘要，复用只读投影。 */
+  async listStudentOptions() {
+    await this.assertSubjectReportAccess();
+    return this.semesterReportsService.listStudentOptions(
+      this.teacher.teacherId,
+    );
+  }
+
+  /** 内部入口兜底校验学科报告功能权限，避免非守卫路径绕过授权。 */
+  private async assertSubjectReportAccess() {
+    if (!this.featureAccess || !this.teacher?.teacherId) return;
+    await this.featureAccess.assertFeatureAccess(
+      this.teacher.teacherId,
+      'subject-reports',
+    );
+  }
 
   async onModuleInit() {
     await this.ensureTables().catch((err: unknown) => {
@@ -501,6 +521,7 @@ export class SubjectReportsService implements OnModuleInit {
       | undefined,
     body: Record<string, string>,
   ) {
+    await this.assertSubjectReportAccess();
     if (!body.termId || !body.subjectId) {
       throw new BadRequestException('请先选择学期和学科');
     }
@@ -508,10 +529,14 @@ export class SubjectReportsService implements OnModuleInit {
     await this.requireSubject(body.subjectId);
     return this.semesterReportsService.uploadDocument(file, body, {
       skipSubjectValidation: true,
+      featureKey: 'subject-reports',
     });
   }
-  retryDocument(id: string) {
-    return this.semesterReportsService.retryDocument(id);
+  async retryDocument(id: string) {
+    await this.assertSubjectReportAccess();
+    return this.semesterReportsService.retryDocument(id, {
+      featureKey: 'subject-reports',
+    });
   }
   confirmDocument(id: string, units?: string[]) {
     return this.semesterReportsService.confirmDocument(id, units);
@@ -914,6 +939,7 @@ export class SubjectReportsService implements OnModuleInit {
   }
 
   async generate(input: Record<string, unknown>) {
+    await this.assertSubjectReportAccess();
     const studentIds = Array.isArray(input.studentIds)
       ? (input.studentIds as string[])
       : [];
@@ -1462,6 +1488,7 @@ export class SubjectReportsService implements OnModuleInit {
   }
 
   async retryReport(id: string) {
+    await this.assertSubjectReportAccess();
     const report = await this.findReport(id);
     report.status = 'queued';
     report.errorMessage = null;

@@ -1,4 +1,5 @@
 import { TrackFeature } from '../analytics/track-feature';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import {
   Body,
   Controller,
@@ -12,6 +13,7 @@ import { CreateStickyNoteDto, UpdateStickyNoteDto } from './sticky-notes.dto';
 import { StickyNotesService } from './sticky-notes.service';
 
 @Controller('sticky-notes')
+@RequireFeature('sticky-notes')
 export class StickyNotesController {
   constructor(private readonly stickyNotesService: StickyNotesService) {}
 

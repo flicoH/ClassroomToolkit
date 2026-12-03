@@ -141,7 +141,7 @@ describe("SemesterReportsV2View", () => {
     api.get.mockImplementation(async (url: string) => {
       if (url.endsWith("/report-terms")) return mockTerms;
       if (url.endsWith("/report-subjects")) return mockSubjects;
-      if (url === "/api/pet-points") return { students: mockStudents };
+      if (url === "/api/semester-reports/student-options") return { students: mockStudents };
       if (url.endsWith("/reports/rep-1")) return mockReports[0];
       if (url.endsWith("/reports")) return mockReports;
       if (url.includes("/ai-permission")) return { hasPermission: true };
@@ -253,8 +253,10 @@ describe("SemesterReportsV2View", () => {
     const get = api.get.getMockImplementation()!;
     let rosterReady = false;
     api.get.mockImplementation(async (url: string) => {
-      if (url === "/api/classes" && !rosterReady) throw new Error("名单暂不可用");
-      if (url === "/api/pet-points") return { students: mockStudents.slice().reverse() };
+      if (url === "/api/semester-reports/student-options") {
+        if (!rosterReady) throw new Error("名单暂不可用");
+        return { students: mockStudents.slice().reverse() };
+      }
       return get(url);
     });
     root = createRoot(container);
@@ -892,7 +894,7 @@ describe("SemesterReportsV2View", () => {
     api.get.mockImplementation(async (url: string) => {
       if (url.endsWith("/report-terms")) return mockTerms;
       if (url.endsWith("/report-subjects")) return mockSubjects;
-      if (url === "/api/pet-points") return { students: mockStudents };
+      if (url === "/api/semester-reports/student-options") return { students: mockStudents };
       if (url.endsWith("/reports")) return backendNativeReports;
       return [];
     });
@@ -933,7 +935,7 @@ describe("SemesterReportsV2View", () => {
     api.get.mockImplementation(async (url: string) => {
       if (url.endsWith("/report-terms")) return mockTerms;
       if (url.endsWith("/report-subjects")) return mockSubjects;
-      if (url === "/api/pet-points") return { students: mockStudents };
+      if (url === "/api/semester-reports/student-options") return { students: mockStudents };
       if (url.endsWith("/reports")) return largeReportSet;
       return [];
     });
@@ -979,7 +981,7 @@ describe("SemesterReportsV2View", () => {
     api.get.mockImplementation(async (url: string) => {
       if (url.endsWith("/report-terms")) return mockTerms;
       if (url.endsWith("/report-subjects")) return mockSubjects;
-      if (url === "/api/pet-points") return { students: largeStudentList };
+      if (url === "/api/semester-reports/student-options") return { students: largeStudentList };
       if (url.endsWith("/reports")) return [];
       return [];
     });
@@ -1168,7 +1170,7 @@ describe("SemesterReportsV2View", () => {
     api.get.mockImplementation(async (url: string) => {
       if (url.endsWith("/report-terms")) return mockTerms;
       if (url.endsWith("/report-subjects")) return mockSubjects;
-      if (url === "/api/pet-points") return { students: mockStudents };
+      if (url === "/api/semester-reports/student-options") return { students: mockStudents };
       if (url.endsWith("/reports")) return mockReportsWithLocalDraft;
       if (url.includes("/reports/gen-")) {
         // 如果对 gen- 开头的 ID 发起了 GET 请求，模拟后端抛出 404
@@ -1497,25 +1499,13 @@ describe("SemesterReportsV2View", () => {
     api.get.mockImplementation(async (url: string) => {
       if (url.endsWith("/report-terms")) return mockTerms;
       if (url.endsWith("/report-subjects")) return mockSubjects;
-      if (url === "/api/pet-points" || url.includes("/pet-points")) {
+      if (url === "/api/semester-reports/student-options") {
         return {
           students: [
             { id: "stu-1", name: "张小明", classId: "cls-1", className: "三年级二班", score: 12 },
             { id: "stu-2", name: "李小红", classId: "cls-1", className: "三年级二班", score: 0 }
           ]
         };
-      }
-      if (url.includes("/classes")) {
-        return [
-          {
-            id: "cls-1",
-            name: "三年级二班",
-            students: [
-              { id: "stu-1", name: "张小明" },
-              { id: "stu-2", name: "李小红" }
-            ]
-          }
-        ];
       }
       if (url.endsWith("/reports")) return mockReports;
       return [];
@@ -1719,8 +1709,7 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
         return Promise.resolve([
           { id: "sub-1", name: "英语", performanceConfig: [{ label: "发音", options: ["标准"] }] }
         ]);
-      if (url.includes("/classes")) return Promise.resolve([{ id: "c1", name: "一班" }]);
-      if (url === "/api/pet-points")
+      if (url === "/api/semester-reports/student-options")
         return Promise.resolve({
           students: [{ id: "s1", name: "张小明", classId: "c1", className: "一班", score: 0 }]
         });
@@ -1867,7 +1856,7 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
     api.get.mockImplementation(async (url: string) => {
       if (url.includes("/report-terms")) return [testTerm];
       if (url.includes("/report-subjects")) return testSubjects;
-      if (url.includes("/pet-points/students")) return { students: testStudents };
+      if (url.includes("/student-options")) return { students: testStudents };
       if (url.includes("/course-documents")) return [];
       if (url.includes("/reports")) {
         // 模拟后端初始返回 queued / generating 状态的报告记录
@@ -1954,7 +1943,7 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
             }
           ];
         if (url.includes("/report-subjects")) return mockSubjects;
-        if (url === "/api/pet-points")
+        if (url === "/api/semester-reports/student-options")
           return {
             students: [
               { id: "stu-1", name: "张小明", classId: "cls-1", className: "三年级二班", score: 120 },
@@ -2183,8 +2172,8 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
       expect(container.textContent).not.toContain("👉 前往报告管理查看");
     });
 
-    it("displays newly added class students in both compose wizard and stage scheduler even if not in pet-points yet", async () => {
-      // 模拟 /api/classes 返回了班级和新添加的学生，而 /api/pet-points 尚未同步该学生
+    it("displays newly added class students in both compose wizard and stage scheduler via student-options without calling classes or pet-points", async () => {
+      // 模拟专用只读接口 /api/semester-reports/student-options 返回合并后的花名册（含尚未有积分记录的新入班学生）
       api.get.mockImplementation(async (url: string) => {
         if (url.includes("/scheduled-tasks")) return [];
         if (url.includes("/report-terms"))
@@ -2198,22 +2187,13 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
             }
           ];
         if (url.includes("/report-subjects")) return [{ id: "sub-1", name: "语文" }];
-        if (url === "/api/pet-points") {
+        if (url === "/api/semester-reports/student-options") {
           return {
-            students: [{ id: "stu-1", name: "张小明", classId: "cls-1", className: "三年级二班", score: 120 }]
+            students: [
+              { id: "stu-1", name: "张小明", classId: "cls-1", className: "三年级二班", score: 120 },
+              { id: "stu-new", name: "新入班同学", classId: "cls-1", className: "三年级二班", score: 0 }
+            ]
           };
-        }
-        if (url === "/api/classes") {
-          return [
-            {
-              id: "cls-1",
-              name: "三年级二班",
-              students: [
-                { id: "stu-1", name: "张小明", studentNo: "01" },
-                { id: "stu-new", name: "新入班同学", studentNo: "02" }
-              ]
-            }
-          ];
         }
         if (url.includes("/course-documents")) return [];
         if (url.includes("/reports")) return [];
@@ -2260,6 +2240,7 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
       const stageGrid = container.querySelector("#stageStudentsGrid");
       expect(stageGrid?.textContent).toContain("新入班同学");
       expect(stageGrid?.textContent).toContain("张小明");
+      expect(api.get.mock.calls.some(([url]) => url === "/api/classes" || url === "/api/pet-points")).toBe(false);
     });
 
     it("displays permission alert and disables save task when teacher has no AI report permission", async () => {
@@ -2277,7 +2258,7 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
             }
           ];
         if (url.includes("/report-subjects")) return [];
-        if (url === "/api/pet-points")
+        if (url === "/api/semester-reports/student-options")
           return {
             students: [{ id: "stu-1", name: "张小明", classId: "cls-1", className: "三年级二班", score: 120 }]
           };
@@ -2376,16 +2357,7 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
         if (url.includes("/scheduled-tasks")) return [];
         if (url.includes("/report-terms")) return mockTerms;
         if (url.includes("/report-subjects")) return mockSubjects;
-        if (url === "/api/pet-points") return { students: largeStudentList };
-        if (url === "/api/classes") {
-          return [
-            {
-              id: "cls-large",
-              name: "三年级二班",
-              students: largeStudentList.map((s, idx) => ({ id: s.id, name: s.name, studentNo: `${idx + 1}` }))
-            }
-          ];
-        }
+        if (url === "/api/semester-reports/student-options") return { students: largeStudentList };
         if (url.includes("/reports")) return [];
         return [];
       });
@@ -2469,7 +2441,7 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
         if (url.includes("/scheduled-tasks")) return [duplicateTask, { ...duplicateTask }];
         if (url.includes("/report-terms")) return mockTerms;
         if (url.includes("/report-subjects")) return mockSubjects;
-        if (url === "/api/pet-points") return { students: mockStudents };
+        if (url === "/api/semester-reports/student-options") return { students: mockStudents };
         return [];
       });
 
@@ -2496,7 +2468,7 @@ describe("SemesterReportsV2 API Integration Safeguards", () => {
     api.get.mockImplementation(async (url: string) => {
       if (url.includes("/report-terms")) return terms;
       if (url.includes("/report-subjects")) return subjects;
-      if (url === "/api/pet-points") return { students: mockStudents };
+      if (url === "/api/semester-reports/student-options") return { students: mockStudents };
       if (url.endsWith("/reports")) return [];
       if (url.includes("/ai-permission")) return { hasPermission: true };
       return [];

@@ -18,7 +18,7 @@ describe("SemesterReports mobile workflow", () => {
       if (url.endsWith("report-terms"))
         return empty ? [] : [{ id: "term", name: "秋季", startDate: "2026-09-01", endDate: "2026-12-31" }];
       if (url.endsWith("report-subjects")) return empty ? [] : [{ id: "subject", name: "阅读" }];
-      if (url === "/api/pet-points") return { students: [] };
+      if (url === "/api/semester-reports/student-options") return { students: [] };
       if (url.endsWith("course-documents"))
         return empty
           ? []
@@ -147,7 +147,7 @@ describe("SemesterReports mobile workflow", () => {
   async function readyV2Generation(version: "v1" | "v2" = "v2", withDocuments = true) {
     const originalGet = api.get.getMockImplementation()!;
     api.get.mockImplementation(async (url: string) => {
-      if (url === "/api/pet-points")
+      if (url === "/api/semester-reports/student-options")
         return {
           students: [
             {
@@ -432,7 +432,7 @@ describe("SemesterReports mobile workflow", () => {
     try {
       const original = api.get.getMockImplementation()!;
       api.get.mockImplementation(async url =>
-        url === "/api/pet-points"
+        url === "/api/semester-reports/student-options"
           ? { students: [{ id: "student", name: "小明", className: "一班", classId: "class" }] }
           : url.endsWith("course-documents")
             ? []
@@ -940,7 +940,7 @@ describe("SemesterReports mobile workflow", () => {
       if (url.endsWith("report-terms"))
         return [{ id: "term", name: "秋季", startDate: "2026-09-01", endDate: "2026-12-31" }];
       if (url.endsWith("report-subjects")) return [{ id: "subject", name: "阅读" }];
-      if (url === "/api/pet-points") return { students: [] };
+      if (url === "/api/semester-reports/student-options") return { students: [] };
       if (url.endsWith("reports"))
         return [
           { id: "old", studentName: "旧报告学生", className: "一班", status: "draft", period: "term", content: null },
@@ -978,7 +978,7 @@ describe("SemesterReports mobile workflow", () => {
     );
     const originalGet = api.get.getMockImplementation()!;
     api.get.mockImplementation(async (url: string) => {
-      if (url === "/api/pet-points")
+      if (url === "/api/semester-reports/student-options")
         return { students: [{ id: "student", name: "小明", classId: "class", className: "一班", score: 0 }] };
       if (url.endsWith("report-subjects"))
         return [
@@ -1210,7 +1210,7 @@ describe("SemesterReports mobile workflow", () => {
     try {
       const originalGet = api.get.getMockImplementation()!;
       api.get.mockImplementation(async (url: string) => {
-        if (url === "/api/pet-points")
+        if (url === "/api/semester-reports/student-options")
           return { students: [{ id: "student", name: "示例学生", classId: "class", className: "示例班", score: 0 }] };
         return originalGet(url);
       });

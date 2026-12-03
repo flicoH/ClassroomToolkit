@@ -26,4 +26,27 @@ export interface TeacherProfile {
   email: string;
   avatar: string;
   status: 'active' | 'locked';
+  emailBindingRequired?: boolean;
+}
+
+export interface TeacherPasswordResetCode {
+  id: string;
+  teacherId: string;
+  email: string;
+  codeHash: string;
+  attempts: number;
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
+}
+
+export interface TeacherEmailBindCode {
+  id: string;
+  teacherId: string;
+  email: string;
+  codeHash: string;
+  attempts: number;
+  expiresAt: string;
+  usedAt: string | null;
+  createdAt: string;
 }

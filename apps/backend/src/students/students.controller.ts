@@ -1,4 +1,5 @@
 import { TrackFeature } from '../analytics/track-feature';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import {
   Body,
   Controller,
@@ -26,6 +27,7 @@ import {
 import { StudentsService } from './students.service';
 
 @Controller('classes')
+@RequireFeature('students')
 export class StudentsController {
   constructor(private readonly studentsService: StudentsService) {}
 

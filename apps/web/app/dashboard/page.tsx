@@ -12,7 +12,10 @@
 
 import { useEffect } from "react";
 import { useRouter } from "next/navigation";
+import request from "@/lib/request";
+import type { User } from "@/types";
 import { useAuthStore } from "@/store/authStore";
+import { BindEmailModal } from "@/components/BindEmailModal";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -67,6 +70,28 @@ export default function DashboardPage() {
       router.replace("/login");
     }
   }, [user, isLoading, router]);
+
+  useEffect(() => {
+    if (isLoading) return;
+    let active = true;
+    void request
+      .get<unknown, User>("/api/me")
+      .then(profile => {
+        if (!active || !profile?.id) return;
+        useAuthStore.getState().setUser({
+          id: profile.id,
+          username: profile.username,
+          name: profile.name,
+          email: profile.email,
+          avatar: profile.avatar,
+          emailBindingRequired: Boolean(profile.emailBindingRequired)
+        });
+      })
+      .catch(() => undefined);
+    return () => {
+      active = false;
+    };
+  }, [isLoading]);
 
   /** 退出登录并回到登录页。 */
   const handleLogout = async () => {
@@ -229,6 +254,7 @@ export default function DashboardPage() {
           </Card>
         </div>
       </main>
+      <BindEmailModal open={Boolean(user?.emailBindingRequired)} />
     </div>
   );
 }

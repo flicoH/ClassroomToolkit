@@ -6,8 +6,18 @@ import {
   UpdateReportAiPermissionDto,
 } from './admin.dto';
 import { AdminQueryPipe } from './analytics/query.pipe';
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Query,
+  Req,
+} from '@nestjs/common';
 import { AdminAccess } from './auth/admin-access';
+import type { AdminRequest } from './auth/admin-auth.guard';
 import { AdminService } from './admin.service';
 /** 管理端业务入口，统一要求管理员身份并校验查询参数。 */
 @Controller('admin')
@@ -106,6 +116,25 @@ export class AdminController {
     @Body() body: ToggleTeacherAiPermissionDto,
   ) {
     return this.service.toggleTeacherAiPermission(id, body);
+  }
+  /** 管理员读取指定教师的功能使用权限目录与当前配置。 */
+  @Get('teachers/:id/feature-access')
+  teacherFeatureAccess(@Param('id') id: string) {
+    return this.service.teacherFeatureAccess(id);
+  }
+  /** 管理员全量保存指定教师的功能使用权限，操作者身份取自管理员会话。 */
+  @Post('teachers/:id/feature-access')
+  @HttpCode(200)
+  updateTeacherFeatureAccess(
+    @Param('id') id: string,
+    @Body() body: unknown,
+    @Req() request: AdminRequest,
+  ) {
+    return this.service.updateTeacherFeatureAccess(
+      id,
+      body,
+      request.admin?.id ?? null,
+    );
   }
   /** 按姓名、学号、教师和班级筛选学生档案，返回分页结果。 */
   @Get('students') students(@Query(AdminQueryPipe) q: AdminQueryDto) {

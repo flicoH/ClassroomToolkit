@@ -1,4 +1,5 @@
 import { TrackFeature } from '../analytics/track-feature';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import {
   Body,
   Controller,
@@ -15,6 +16,7 @@ import {
 import { GachaMachineService } from './gacha-machine.service';
 
 @Controller('gacha-machine')
+@RequireFeature('gacha-machine')
 export class GachaMachineController {
   constructor(private readonly gachaMachineService: GachaMachineService) {}
 

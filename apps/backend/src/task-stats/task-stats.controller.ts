@@ -1,4 +1,5 @@
 import { TrackFeature } from '../analytics/track-feature';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import {
   Body,
   Controller,
@@ -17,6 +18,7 @@ import type { ReviewAction } from './task-stats.types';
 import { TaskStatsService } from './task-stats.service';
 
 @Controller('task-stats')
+@RequireFeature('task-stats')
 export class TaskStatsController {
   constructor(private readonly taskStatsService: TaskStatsService) {}
 

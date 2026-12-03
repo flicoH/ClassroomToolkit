@@ -47,7 +47,7 @@ describe("SubjectReportStudio", () => {
           { id: "sub-2", name: "语文" }
         ];
       }
-      if (url === "/api/pet-points") {
+      if (url === "/api/subject-reports/student-options") {
         return {
           students: [
             { id: "s1", name: "小宇", className: "启航班", score: 10 },
@@ -157,7 +157,8 @@ describe("SubjectReportStudio", () => {
 
     const original = apiMock.getMockImplementation()!;
     apiMock.mockImplementation(async (url: string, config: unknown) => {
-      if (url === "/api/pet-points") return { students: [{ id: "s2", name: "乐乐", className: "启航班" }] };
+      if (url === "/api/subject-reports/student-options")
+        return { students: [{ id: "s2", name: "乐乐", className: "启航班" }] };
       if (url.endsWith("/report-subjects"))
         return [
           {
@@ -1063,7 +1064,7 @@ describe("SubjectReportStudio", () => {
           { id: "sub-2", name: "语文" }
         ];
       }
-      if (url === "/api/pet-points") {
+      if (url === "/api/subject-reports/student-options") {
         return { students: [{ id: "s1", name: "小宇", className: "启航班", score: 10 }] };
       }
       if (url.includes("/api/subject-reports/course-documents")) return [];

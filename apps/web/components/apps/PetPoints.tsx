@@ -675,8 +675,9 @@ export function PetPoints() {
       setStudentDataLoading(true);
       setStudentDataError("");
       try {
-        const classroom = await request<Classroom, Classroom>(`/api/classes/${filters.classId}`);
-        if (studentRequestIdRef.current !== requestId) return;
+        const list = await request<Classroom[], Classroom[]>("/api/feature-access/classrooms");
+        const classroom = list.find(item => item.id === filters.classId);
+        if (!classroom || studentRequestIdRef.current !== requestId) return;
         await request<StudentPet[], StudentPet[]>({
           url: "/api/pet-points/students/sync",
           method: "POST",
@@ -706,7 +707,7 @@ export function PetPoints() {
     setStudentDataLoading(true);
     setStudentDataError("");
     try {
-      const data = await request<Classroom[], Classroom[]>("/api/classes");
+      const data = await request<Classroom[], Classroom[]>("/api/feature-access/classrooms");
       const nextClassrooms = data;
       const nextActiveClass = nextClassrooms[0];
       setClassrooms(nextClassrooms);
@@ -1750,9 +1751,16 @@ export function PetPoints() {
           );
         })}
         {!filteredStudents.length && (
-          <div className="col-span-full flex min-h-72 flex-col items-center justify-center text-slate-300">
-            <Search className="h-10 w-10" />
-            <p className="mt-3 font-black">没有匹配的学生</p>
+          <div className="col-span-full flex min-h-72 flex-col items-center justify-center gap-2 text-center text-slate-400">
+            <Search aria-hidden="true" className="h-10 w-10 text-slate-300" />
+            <p className="mt-1 font-black text-slate-500">
+              {classStudents.length === 0 ? "暂无学生" : "没有匹配的学生"}
+            </p>
+            {classStudents.length === 0 && (
+              <p className="max-w-md text-xs text-slate-400">
+                当前班级尚无学生名册；如需新增或维护班级与学生信息，请在「学生管理」中操作（若未开通请联系系统管理员）。
+              </p>
+            )}
           </div>
         )}
       </main>

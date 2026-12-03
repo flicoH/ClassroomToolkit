@@ -1,9 +1,11 @@
 import { TrackFeature } from '../analytics/track-feature';
+import { RequireFeature } from '../feature-access/feature-access.decorator';
 import { Body, Controller, Get, Post } from '@nestjs/common';
 import { PickStudentsDto } from './random-picker.dto';
 import { RandomPickerService } from './random-picker.service';
 
 @Controller('random-picker')
+@RequireFeature('random-picker')
 export class RandomPickerController {
   constructor(private readonly randomPickerService: RandomPickerService) {}
 

@@ -128,7 +128,8 @@ describe("TaskStats UI Component", () => {
     mocks.request.mockReset();
     mocks.request.mockImplementation(async (input: string | { url: string; data?: { checked: boolean } }) => {
       if (input === "/api/task-stats") return demoTasks;
-      if (input === "/api/classes") return [{ id: "class-1", name: "高一(1)班", students: [], groups: [] }];
+      if (input === "/api/feature-access/classrooms")
+        return [{ id: "class-1", name: "高一(1)班", students: [], groups: [] }];
       if (typeof input !== "string" && input.url.includes("/items/")) {
         const itemId = input.url.split("/").at(-1)!;
         const student = demoTasks[0]!.students[1]!;

@@ -16,10 +16,12 @@ import { useWindowStore, type WindowItem } from "@/store/windowStore";
 
 interface AppWindowProps {
   window: WindowItem;
+  /** 校验中、未授权或校验失败时隐藏最小化/最大化并禁用拖拽，只保留关闭入口和 Esc 关闭。 */
+  restricted?: boolean;
   children: ReactNode;
 }
 
-export function AppWindow({ window: win, children }: AppWindowProps) {
+export function AppWindow({ window: win, restricted = false, children }: AppWindowProps) {
   const { closeWindow, minimizeWindow, maximizeWindow, restoreWindow, focusWindow, updatePosition } = useWindowStore();
   const dragRef = useRef<{ startX: number; startY: number; origX: number; origY: number } | null>(null);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -38,10 +40,28 @@ export function AppWindow({ window: win, children }: AppWindowProps) {
     return () => media.removeEventListener("change", update);
   }, []);
 
-  /** 标题栏按下时记录拖拽起点，移动过程由全局 mousemove 接管。 */
+  useEffect(() => {
+    if (!restricted || isMinimized) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== "Escape") return;
+      const visible = useWindowStore.getState().windows.filter(item => item.state !== "minimized");
+      const topWindow = visible.reduce<WindowItem | undefined>(
+        (highest, item) => (!highest || item.zIndex > highest.zIndex ? item : highest),
+        undefined
+      );
+      if (topWindow && topWindow.id !== win.id) return;
+      event.preventDefault();
+      event.stopPropagation();
+      closeWindow(win.id, { restoreFocus: true });
+    };
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [closeWindow, isMinimized, restricted, win.id]);
+
+  /** 标题栏按下时记录拖拽起点，移动过程由全局 mousemove 接管；受限状态禁用拖拽。 */
   const handleMouseDown = useCallback(
     (e: React.MouseEvent) => {
-      if (isMaximized || isCompact) return;
+      if (restricted || isMaximized || isCompact) return;
       e.preventDefault();
       focusWindow(win.id);
       dragRef.current = {
@@ -51,7 +71,7 @@ export function AppWindow({ window: win, children }: AppWindowProps) {
         origY: win.position.y
       };
     },
-    [win.id, win.position, isMaximized, isCompact, focusWindow]
+    [restricted, win.id, win.position, isMaximized, isCompact, focusWindow]
   );
 
   useEffect(() => {
@@ -125,43 +145,47 @@ export function AppWindow({ window: win, children }: AppWindowProps) {
         ref={headerRef}
         className={[
           "flex h-10 shrink-0 items-center justify-between border-b border-white/20 bg-white/70 px-3 backdrop-blur-sm select-none dark:border-white/10 dark:bg-slate-800/60",
-          isCompact ? "cursor-default" : "cursor-move"
+          restricted || isCompact ? "cursor-default" : "cursor-move"
         ].join(" ")}
         onMouseDown={handleMouseDown}
       >
         <span className="text-sm font-medium truncate">{win.title}</span>
         <div className="flex items-center gap-1">
-          {/* Minimize */}
-          <button
-            aria-label={`最小化${win.title}`}
-            title="最小化"
-            className="hidden h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-black/10 dark:hover:bg-white/10 md:flex"
-            onClick={e => {
-              e.stopPropagation();
-              minimizeWindow(win.id);
-            }}
-          >
-            <Minus className="h-3.5 w-3.5" />
-          </button>
-          {/* Maximize / Restore */}
-          <button
-            aria-label={`${isMaximized ? "还原" : "最大化"}${win.title}`}
-            title={isMaximized ? "还原" : "最大化"}
-            className="hidden h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-black/10 dark:hover:bg-white/10 md:flex"
-            onClick={e => {
-              e.stopPropagation();
-              if (isDefaultMaximized) {
-                // 默认全屏 -> 恢复正常大小
-                useWindowStore.getState().updateWindowState(win.id, "normal", "normal");
-              } else if (isMaximized) {
-                restoreWindow(win.id);
-              } else {
-                maximizeWindow(win.id);
-              }
-            }}
-          >
-            {isMaximized ? <Copy className="h-3.5 w-3.5" /> : <Square className="h-3 w-3" />}
-          </button>
+          {!restricted && (
+            <>
+              {/* Minimize */}
+              <button
+                aria-label={`最小化${win.title}`}
+                title="最小化"
+                className="hidden h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-black/10 dark:hover:bg-white/10 md:flex"
+                onClick={e => {
+                  e.stopPropagation();
+                  minimizeWindow(win.id);
+                }}
+              >
+                <Minus className="h-3.5 w-3.5" />
+              </button>
+              {/* Maximize / Restore */}
+              <button
+                aria-label={`${isMaximized ? "还原" : "最大化"}${win.title}`}
+                title={isMaximized ? "还原" : "最大化"}
+                className="hidden h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-black/10 dark:hover:bg-white/10 md:flex"
+                onClick={e => {
+                  e.stopPropagation();
+                  if (isDefaultMaximized) {
+                    // 默认全屏 -> 恢复正常大小
+                    useWindowStore.getState().updateWindowState(win.id, "normal", "normal");
+                  } else if (isMaximized) {
+                    restoreWindow(win.id);
+                  } else {
+                    maximizeWindow(win.id);
+                  }
+                }}
+              >
+                {isMaximized ? <Copy className="h-3.5 w-3.5" /> : <Square className="h-3 w-3" />}
+              </button>
+            </>
+          )}
           {/* Close */}
           <button
             aria-label={`关闭${win.title}`}
@@ -169,7 +193,7 @@ export function AppWindow({ window: win, children }: AppWindowProps) {
             className="flex h-8 w-8 items-center justify-center rounded-md transition-colors hover:bg-red-500 hover:text-white"
             onClick={e => {
               e.stopPropagation();
-              closeWindow(win.id);
+              closeWindow(win.id, { restoreFocus: restricted });
             }}
           >
             <X className="h-3.5 w-3.5" />

@@ -5,8 +5,10 @@ import {
   BadRequestException,
   Injectable,
   NotFoundException,
+  Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
+import { FeatureAccessService } from '../feature-access/feature-access.service';
 import { AdminDatabase } from './admin.database';
 import {
   AdminQueryDto,
@@ -35,7 +37,30 @@ import {
 @Injectable()
 export class AdminService {
   /** 注入管理持久层，使业务校验与统计结果组装独立于具体数据库查询。 */
-  constructor(private readonly database: AdminDatabase) {}
+  constructor(
+    private readonly database: AdminDatabase,
+    @Optional() private readonly featureAccess?: FeatureAccessService,
+  ) {}
+
+  /** 读取指定教师的完整功能目录与当前授权快照。 */
+  teacherFeatureAccess(id: string) {
+    if (!this.featureAccess) {
+      throw new ServiceUnavailableException('功能权限服务尚未初始化');
+    }
+    return this.featureAccess.getAdminTeacherAccess(id);
+  }
+
+  /** 全量替换指定教师的功能使用权限，按乐观锁校验并发版本。 */
+  updateTeacherFeatureAccess(
+    id: string,
+    body: unknown,
+    adminId: string | null,
+  ) {
+    if (!this.featureAccess) {
+      throw new ServiceUnavailableException('功能权限服务尚未初始化');
+    }
+    return this.featureAccess.updateAdminTeacherAccess(id, body, adminId);
+  }
   blockedIps() {
     return this.database.listBlockedIps();
   }

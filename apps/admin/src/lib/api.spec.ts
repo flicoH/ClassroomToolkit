@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { api, profile } from './api'
+import { ApiError, api, profile } from './api'
 afterEach(() => {
   vi.unstubAllGlobals()
   profile.value = null
@@ -31,5 +31,22 @@ describe('admin API session handling', () => {
     expect(profile.value).toBeNull()
     expect(listener).toHaveBeenCalledOnce()
     window.removeEventListener('admin-session-expired', listener)
+  })
+  it('preserves HTTP status and code on ApiError for conflict handling', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: false,
+        status: 409,
+        json: async () => ({ message: '版本冲突', code: 'VERSION_CONFLICT' }),
+      }),
+    )
+    await expect(api('teachers/t-1/feature-access', {}, {})).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 409,
+      code: 'VERSION_CONFLICT',
+      message: '版本冲突',
+    })
+    expect(new ApiError('msg', 409)).toBeInstanceOf(Error)
   })
 })

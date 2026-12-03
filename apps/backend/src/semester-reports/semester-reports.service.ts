@@ -10,10 +10,18 @@ import {
   type MessageEvent,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { EMPTY, from, interval, merge, Observable } from 'rxjs';
-import { map, switchMap, throttleTime } from 'rxjs/operators';
+import { Observable, Subscription } from 'rxjs';
+import { throttleTime } from 'rxjs/operators';
 import { ScheduledTasksEventsService } from './scheduled-tasks-events.service';
 import { ReportAiTeacherPermissionEntity } from '../admin/entities/report-ai-teacher-permission.entity';
+import {
+  FEATURE_ACCESS_DENIED_CODE,
+  FEATURE_ACCESS_DENIED_MESSAGE,
+  TRIAL_EXPIRED_MESSAGE,
+  TRIAL_EXPIRED_REASON,
+  type FeatureKey,
+} from '../feature-access/feature-access.catalog';
+import { FeatureAccessService } from '../feature-access/feature-access.service';
 import {
   createHash,
   createCipheriv,
@@ -152,10 +160,139 @@ export class SemesterReportsService {
     private readonly studentProfiles: Repository<StudentEntity>,
     @Optional()
     private readonly eventsService?: ScheduledTasksEventsService,
+    @Optional()
+    private readonly featureAccess?: FeatureAccessService,
   ) {}
 
   /**
+   * 为学期报告或学科报告选人提供最小只读学生摘要。
+   * 仅投影学生基础信息与宠物展示摘要，不自动同步写库、不返回积分流水或奖励配置。
+   */
+  async listStudentOptions(teacherId = this.teacher?.teacherId) {
+    if (!teacherId) throw new UnauthorizedException('未登录');
+    const classroomRepo =
+      this.studentProfiles?.manager?.getRepository?.(ClassroomEntity);
+    const [classrooms, petRows] = await Promise.all([
+      classroomRepo
+        ? classroomRepo.find({
+            where: { teacherId },
+            relations: { students: true },
+            order: { createdAt: 'ASC' },
+          })
+        : Promise.resolve([] as ClassroomEntity[]),
+      this.students.find({
+        where: { teacherId, rosterActive: true },
+        order: { score: 'DESC', studentNo: 'ASC' },
+      }),
+    ]);
+
+    type ReportStudentOption = {
+      id: string;
+      name: string;
+      studentNo: string;
+      classId: string;
+      className: string;
+      score: number;
+      petId: string | null;
+      petName: string | null;
+      stage: string;
+      level: number;
+      petHatched: boolean;
+      completedPets: number;
+    };
+
+    const merged = new Map<string, ReportStudentOption>();
+    for (const classroom of classrooms) {
+      const sortedStudents = [...(classroom.students ?? [])]
+        .filter((stu) => stu.teacherId === teacherId)
+        .sort((a, b) => a.studentNo.localeCompare(b.studentNo));
+      for (const stu of sortedStudents) {
+        merged.set(stu.id, {
+          id: stu.id,
+          name: stu.name,
+          studentNo: stu.studentNo,
+          classId: classroom.id,
+          className: classroom.name,
+          score: 0,
+          petId: null,
+          petName: null,
+          stage: '初始形态',
+          level: 1,
+          petHatched: false,
+          completedPets: 0,
+        });
+      }
+    }
+
+    const seenPetRosterKey = new Set<string>();
+    for (const row of petRows) {
+      if (row.classId && row.studentNo) {
+        const dedupeKey = `${row.classId}:${row.studentNo}`;
+        if (seenPetRosterKey.has(dedupeKey)) continue;
+        seenPetRosterKey.add(dedupeKey);
+      }
+      const logicalId =
+        row.logicalId ||
+        (row.id.startsWith(`${teacherId}:`)
+          ? row.id.slice(teacherId.length + 1)
+          : row.id);
+      let matchedKey = merged.has(logicalId) ? logicalId : undefined;
+      if (!matchedKey) {
+        for (const [key, item] of merged.entries()) {
+          if (
+            (row.classId &&
+              item.classId === row.classId &&
+              row.studentNo &&
+              item.studentNo === row.studentNo) ||
+            (row.classId &&
+              item.classId === row.classId &&
+              item.name === row.name) ||
+            (row.className &&
+              item.className === row.className &&
+              item.name === row.name)
+          ) {
+            matchedKey = key;
+            break;
+          }
+        }
+      }
+
+      if (matchedKey) {
+        const existing = merged.get(matchedKey)!;
+        merged.set(matchedKey, {
+          ...existing,
+          score: Number(row.score ?? 0),
+          petId: row.petId ?? null,
+          petName: row.petName ?? null,
+          stage: row.stage || '初始形态',
+          level: Number(row.level ?? 1),
+          petHatched: Boolean(row.petHatched),
+          completedPets: Number(row.completedPets ?? 0),
+        });
+      } else {
+        merged.set(logicalId, {
+          id: logicalId,
+          name: row.name,
+          studentNo: row.studentNo ?? '',
+          classId: row.classId ?? '',
+          className: row.className ?? '',
+          score: Number(row.score ?? 0),
+          petId: row.petId ?? null,
+          petName: row.petName ?? null,
+          stage: row.stage || '初始形态',
+          level: Number(row.level ?? 1),
+          petHatched: Boolean(row.petHatched),
+          completedPets: Number(row.completedPets ?? 0),
+        });
+      }
+    }
+
+    return { students: [...merged.values()] };
+  }
+
+  /**
    * 采用 Server-Sent Events (SSE) 实时推送当前教师的阶段汇总定时任务队列快照与进度更新。
+   * 建立前及每次发送业务数据/心跳前均复核学期报告功能权限；撤权后推送拒绝事件并立即关闭流。
    */
   streamScheduledTasks(teacherId?: string): Observable<MessageEvent> {
     let targetId: string;
@@ -169,44 +306,171 @@ export class SemesterReportsService {
       throw new UnauthorizedException('未登录');
     }
 
-    // A read failure must close the stream and let EventSource reconnect; an
-    // empty snapshot would falsely erase the teacher's visible queue.
-    const initial$ = from(this.listScheduledTasks(targetId)).pipe(
-      map(
-        (tasks) =>
-          ({
-            data: { type: 'tasks_sync', tasks },
-          }) as MessageEvent,
-      ),
-    );
+    return new Observable<MessageEvent>((subscriber) => {
+      let closed = false;
+      const subscriptions: Subscription[] = [];
+      let heartbeatTimer: ReturnType<typeof setInterval> | undefined;
+      let trialExpiryTimer: ReturnType<typeof setTimeout> | undefined;
 
-    const updates$ = this.eventsService
-      ? this.eventsService.onTeacherEvents(targetId).pipe(
-          throttleTime(80, undefined, { leading: true, trailing: true }),
-          switchMap(async (event) => {
-            const tasks = await this.listScheduledTasks(targetId);
-            return {
-              data: {
-                type: 'tasks_sync',
-                tasks,
-                trigger: event.type,
-                taskId: event.taskId,
-              },
-            } as MessageEvent;
-          }),
-        )
-      : EMPTY;
+      const clearTrialExpiryTimer = () => {
+        if (trialExpiryTimer) {
+          clearTimeout(trialExpiryTimer);
+          trialExpiryTimer = undefined;
+        }
+      };
 
-    const heartbeat$ = interval(20000).pipe(
-      map(
-        () =>
-          ({
+      const cleanup = () => {
+        closed = true;
+        clearTrialExpiryTimer();
+        if (heartbeatTimer) {
+          clearInterval(heartbeatTimer);
+          heartbeatTimer = undefined;
+        }
+        for (const sub of subscriptions) sub.unsubscribe();
+        subscriptions.length = 0;
+      };
+
+      const closeWithDenied = (expiredAt?: string) => {
+        if (closed) return;
+        subscriber.next({
+          data: {
+            type: 'feature_access_denied',
+            code: FEATURE_ACCESS_DENIED_CODE,
+            featureKey: 'semester-reports',
+            message: expiredAt
+              ? TRIAL_EXPIRED_MESSAGE
+              : FEATURE_ACCESS_DENIED_MESSAGE,
+            ...(expiredAt ? { reason: TRIAL_EXPIRED_REASON, expiredAt } : {}),
+          },
+        } as MessageEvent);
+        cleanup();
+        subscriber.complete();
+      };
+
+      const ensureFeatureAllowed = async (): Promise<boolean> => {
+        if (!this.featureAccess) return true;
+        if (typeof this.featureAccess.getTeacherAccess === 'function') {
+          try {
+            const resolved =
+              await this.featureAccess.getTeacherAccess(targetId);
+            if (!resolved.allowedFeatureKeys.includes('semester-reports')) {
+              const expired = resolved.trials.find(
+                (t) =>
+                  t.featureKey === 'semester-reports' && t.status === 'expired',
+              );
+              closeWithDenied(expired?.expiresAt);
+              return false;
+            }
+            const activeTrial = resolved.trials.find(
+              (t) =>
+                t.featureKey === 'semester-reports' && t.status === 'active',
+            );
+            clearTrialExpiryTimer();
+            if (activeTrial && activeTrial.remainingMs <= 86_400_000) {
+              trialExpiryTimer = setTimeout(() => {
+                void ensureFeatureAllowed();
+              }, activeTrial.remainingMs + 50);
+              if (typeof trialExpiryTimer.unref === 'function') {
+                trialExpiryTimer.unref();
+              }
+            }
+            return true;
+          } catch {
+            closeWithDenied();
+            return false;
+          }
+        }
+        const allowed = await this.featureAccess.hasFeatureAccess(
+          targetId,
+          'semester-reports',
+        );
+        if (!allowed) {
+          closeWithDenied();
+          return false;
+        }
+        return true;
+      };
+
+      const pushSnapshot = async (
+        trigger?: string,
+        taskId?: string,
+        propagateError = false,
+      ) => {
+        if (closed) return;
+        if (!(await ensureFeatureAllowed())) return;
+        try {
+          const tasks = await this.listScheduledTasks(targetId);
+          if (closed) return;
+          if (!(await ensureFeatureAllowed())) return;
+          subscriber.next({
+            data: trigger
+              ? { type: 'tasks_sync', tasks, trigger, taskId }
+              : { type: 'tasks_sync', tasks },
+          } as MessageEvent);
+        } catch (error) {
+          if (propagateError && !closed) {
+            cleanup();
+            subscriber.error(error);
+          }
+        }
+      };
+
+      // 同进程撤权时立即推送拒绝事件并关闭连接，避免等待下次业务事件或心跳。
+      if (this.featureAccess) {
+        subscriptions.push(
+          this.featureAccess
+            .onTeacherAccessChanged(targetId)
+            .subscribe((event) => {
+              if (!event.allowedFeatureKeys.includes('semester-reports')) {
+                closeWithDenied();
+              } else {
+                // 管理员转为显式永久配置后取消原有试用到期定时器
+                clearTrialExpiryTimer();
+              }
+            }),
+        );
+      }
+
+      if (this.eventsService) {
+        subscriptions.push(
+          this.eventsService
+            .onTeacherEvents(targetId)
+            .pipe(
+              throttleTime(80, undefined, { leading: true, trailing: true }),
+            )
+            .subscribe((event) => {
+              void pushSnapshot(event.type, event.taskId, true);
+            }),
+        );
+      }
+
+      heartbeatTimer = setInterval(() => {
+        void (async () => {
+          if (closed) return;
+          if (!(await ensureFeatureAllowed())) return;
+          subscriber.next({
             data: { type: 'ping', timestamp: Date.now() },
-          }) as MessageEvent,
-      ),
-    );
+          } as MessageEvent);
+        })();
+      }, 20000);
+      if (typeof heartbeatTimer.unref === 'function') {
+        heartbeatTimer.unref();
+      }
 
-    return merge(initial$, updates$, heartbeat$);
+      // 初始读取失败必须中断流并让客户端感知，不能发送空队列覆盖教师可见列表。
+      void pushSnapshot(undefined, undefined, true);
+
+      return cleanup;
+    });
+  }
+
+  /** 内部队列/生成/上传入口兜底校验功能授权，防止非 HTTP 守卫路径绕过限制。 */
+  private async assertReportFeatureAccess(
+    featureKey: FeatureKey = 'semester-reports',
+    teacherId = this.teacher?.teacherId,
+  ): Promise<void> {
+    if (!this.featureAccess || !teacherId) return;
+    await this.featureAccess.assertFeatureAccess(teacherId, featureKey);
   }
 
   /** 查询当前教师是否拥有 AI 报告权限。未授权时不能使用 AI 阶段汇总报告。 */
@@ -365,8 +629,11 @@ export class SemesterReportsService {
       | { originalname: string; mimetype: string; buffer: Buffer; size: number }
       | undefined,
     input: Record<string, string>,
-    options: { skipSubjectValidation?: boolean } = {},
+    options: { skipSubjectValidation?: boolean; featureKey?: FeatureKey } = {},
   ) {
+    await this.assertReportFeatureAccess(
+      options.featureKey ?? 'semester-reports',
+    );
     if (
       !file ||
       file.size < 8 ||
@@ -424,7 +691,10 @@ export class SemesterReportsService {
     return this.publicDocument(row);
   }
 
-  async retryDocument(id: string) {
+  async retryDocument(id: string, options: { featureKey?: FeatureKey } = {}) {
+    await this.assertReportFeatureAccess(
+      options.featureKey ?? 'semester-reports',
+    );
     const row = await this.findDocument(id);
     if (!row.storagePath) throw new BadRequestException('课程文件已不可用');
     row.status = 'queued';
@@ -590,6 +860,7 @@ export class SemesterReportsService {
     scheduled?: ScheduledReportOptions,
   ) {
     const teacherId = this.teacher?.teacherId;
+    await this.assertReportFeatureAccess('semester-reports', teacherId);
     const rawPeriod = input.period as (typeof periods)[number] | undefined;
     const isWeeklyReport = rawPeriod === 'week';
     const isScheduledSemester =
@@ -916,6 +1187,7 @@ export class SemesterReportsService {
    * 将 scheduled 状态推进到 queued，因此退出登录不会丢失任务。
    */
   async createScheduledTask(input: Record<string, unknown>) {
+    await this.assertReportFeatureAccess('semester-reports');
     await this.assertAiReportPermission();
     const executeAt = new Date(String((input.executeAt ?? '') as string));
     if (
@@ -1215,6 +1487,7 @@ export class SemesterReportsService {
   }
 
   async executeScheduledTask(id: string) {
+    await this.assertReportFeatureAccess('semester-reports');
     await this.assertAiReportPermission();
     const result = await this.reports
       .createQueryBuilder()
@@ -2018,6 +2291,7 @@ export class SemesterReportsService {
 
   /** 按旧报告的范围与教师输入创建新报告；头像和课堂照片沿用旧快照，不随学生资料更新。 */
   async regenerate(id: string) {
+    await this.assertReportFeatureAccess('semester-reports');
     const old = await this.findReport(id);
     const input = {
       period: old.periodType,
@@ -2317,6 +2591,7 @@ export class SemesterReportsService {
   }
 
   async retryReport(id: string) {
+    await this.assertReportFeatureAccess('semester-reports');
     const row = await this.findReport(id);
     if (row.status !== 'failed')
       throw new BadRequestException('仅可重试失败任务');

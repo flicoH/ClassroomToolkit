@@ -5,9 +5,12 @@ import {
   OnModuleInit,
   Optional,
 } from '@nestjs/common';
-import { DataSource } from 'typeorm';
+import { DataSource, In } from 'typeorm';
 import { randomUUID } from 'node:crypto';
 import { ReportAiTeacherPermissionEntity } from '../admin/entities/report-ai-teacher-permission.entity';
+import { FeatureAccessService } from '../feature-access/feature-access.service';
+import type { FeatureKey } from '../feature-access/feature-access.catalog';
+import { SubjectReportSubjectEntity } from '../subject-reports/subject-report.entity';
 import { ScheduledTasksEventsService } from './scheduled-tasks-events.service';
 import {
   SemesterReportEntity,
@@ -69,11 +72,65 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
   private stopped = false;
   private lastRecoveryAt = 0;
   private lastEventCleanupAt = 0;
+  /** 撤权教师的受控复查退避窗口，避免轮询反复查库、刷日志或阻塞其他教师队列。 */
+  private readonly deniedRecheckAt = new Map<string, number>();
+  private readonly deniedRecheckIntervalMs = 30_000;
 
   constructor(
     private readonly dataSource: DataSource,
     @Optional() private readonly eventsService?: ScheduledTasksEventsService,
+    @Optional() private readonly featureAccess?: FeatureAccessService,
   ) {}
+
+  /** 校验教师是否具备后台任务所需的功能权限；未授权时按受控间隔跳过并保留原任务。 */
+  private async canProcessForTeacher(
+    teacherId: string,
+    featureKey: FeatureKey,
+  ): Promise<boolean> {
+    if (!this.featureAccess) return true;
+    const cacheKey = `${teacherId}:${featureKey}`;
+    const now = Date.now();
+    const nextCheckAt = this.deniedRecheckAt.get(cacheKey);
+    if (nextCheckAt !== undefined && now < nextCheckAt) {
+      return false;
+    }
+    const allowed = await this.featureAccess.hasFeatureAccess(
+      teacherId,
+      featureKey,
+    );
+    if (allowed) {
+      this.deniedRecheckAt.delete(cacheKey);
+      return true;
+    }
+    this.deniedRecheckAt.set(cacheKey, now + this.deniedRecheckIntervalMs);
+    console.warn(
+      `[SemesterReportWorker] 教师 [${teacherId}] 未开通 ${featureKey} 权限，跳过领取任务并在 ${Math.round(this.deniedRecheckIntervalMs / 1000)}s 后复查`,
+    );
+    return false;
+  }
+
+  /** 判断待解析课件归属学科报告还是学期报告，避免跨功能误判。 */
+  private async resolveDocumentFeature(
+    document: ReportDocumentEntity,
+  ): Promise<FeatureKey | null> {
+    if (!this.featureAccess) return 'semester-reports';
+    if (typeof this.dataSource?.manager?.existsBy !== 'function') {
+      return 'semester-reports';
+    }
+    try {
+      const isSubjectDoc = await this.dataSource.manager.existsBy(
+        SubjectReportSubjectEntity,
+        { id: document.subjectId, teacherId: document.teacherId },
+      );
+      return isSubjectDoc ? 'subject-reports' : 'semester-reports';
+    } catch (error) {
+      console.warn(
+        `[SemesterReportWorker] 判断课件归属功能失败 [documentId=${document.id}]，暂跳过执行`,
+        error instanceof Error ? error.message : String(error),
+      );
+      return null;
+    }
+  }
 
   onModuleInit() {
     void this.dataSource
@@ -126,10 +183,26 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
     if (await this.processDocument()) return;
     const repo = this.dataSource.getRepository(SemesterReportEntity);
     const events = this.dataSource.getRepository(ReportEventEntity);
-    const candidate = await repo.findOne({
-      where: { status: 'queued' },
-      order: { createdAt: 'ASC' },
-    });
+    const candidates =
+      typeof repo.find === 'function'
+        ? await repo.find({
+            where: { status: 'queued' },
+            order: { createdAt: 'ASC' },
+            take: 50,
+          })
+        : [
+            await repo.findOne({
+              where: { status: 'queued' },
+              order: { createdAt: 'ASC' },
+            }),
+          ].filter((item): item is SemesterReportEntity => Boolean(item));
+    let candidate: SemesterReportEntity | null = null;
+    for (const item of candidates) {
+      if (await this.canProcessForTeacher(item.teacherId, 'semester-reports')) {
+        candidate = item;
+        break;
+      }
+    }
     if (!candidate) {
       await this.cleanupDeletedDocument();
       return;
@@ -160,11 +233,13 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
       Boolean(candidate.snapshot?.scheduledTask);
     if (isStage || isSemesterTask) {
       const allowed =
-        (await this.dataSource?.manager
-          ?.existsBy?.(ReportAiTeacherPermissionEntity, {
-            teacherId: candidate.teacherId,
-          })
-          .catch(() => true)) ?? true;
+        typeof this.dataSource?.manager?.existsBy === 'function'
+          ? await this.dataSource.manager
+              .existsBy(ReportAiTeacherPermissionEntity, {
+                teacherId: candidate.teacherId,
+              })
+              .catch(() => false)
+          : true;
       if (!allowed) {
         console.warn(
           `[SemesterReportWorker] 教师 [${candidate.teacherId}] 暂无 AI 汇总报告使用权限，任务取消`,
@@ -418,7 +493,61 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
    */
   private async queueDueScheduledReports() {
     const repo = this.dataSource.getRepository(SemesterReportEntity);
-    const nowIso = new Date().toISOString();
+    const nowMs = Date.now();
+    const nowIso = new Date(nowMs).toISOString();
+
+    if (this.featureAccess) {
+      const selectQb = repo.createQueryBuilder?.('report');
+      if (
+        typeof selectQb?.where !== 'function' ||
+        typeof selectQb?.getMany !== 'function'
+      ) {
+        return;
+      }
+      const dueScheduled = await selectQb
+        .where('report.status = :status', { status: 'scheduled' })
+        .andWhere(
+          "JSON_UNQUOTE(JSON_EXTRACT(report.snapshot, '$.scheduledTask.executeAt')) <= :now",
+          { now: nowIso },
+        )
+        .getMany();
+      if (!dueScheduled.length) return;
+
+      const allowedByTeacher = new Map<string, boolean>();
+      const allowedRows: SemesterReportEntity[] = [];
+      for (const row of dueScheduled) {
+        let allowed = allowedByTeacher.get(row.teacherId);
+        if (allowed === undefined) {
+          allowed = await this.canProcessForTeacher(
+            row.teacherId,
+            'semester-reports',
+          );
+          allowedByTeacher.set(row.teacherId, allowed);
+        }
+        if (allowed) {
+          allowedRows.push(row);
+        }
+      }
+      if (!allowedRows.length) return;
+
+      const allowedIds = allowedRows.map((row) => row.id);
+      const updateResult = await repo.update(
+        { id: In(allowedIds), status: 'scheduled' },
+        { status: 'queued' },
+      );
+      if (!updateResult?.affected) return;
+
+      const notifiedTeachers = new Set<string>();
+      for (const row of allowedRows) {
+        if (!notifiedTeachers.has(row.teacherId)) {
+          notifiedTeachers.add(row.teacherId);
+          this.eventsService?.emitTasksChanged(row.teacherId, 'task_queued');
+        }
+      }
+      await this.scheduleNextRecurringRounds(repo, allowedRows, nowMs);
+      return;
+    }
+
     const updateResult = await repo
       .createQueryBuilder()
       .update(SemesterReportEntity)
@@ -465,8 +594,20 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
           "JSON_UNQUOTE(JSON_EXTRACT(report.snapshot, '$.scheduledTask.repeatType')) IN ('weekly', 'monthly')",
         )
         .getMany();
+      await this.scheduleNextRecurringRounds(repo, dueRows ?? [], nowMs);
+    } catch {
+      // 容错处理，不中断主轮询
+    }
+  }
 
-      if (!dueRows?.length) return;
+  /** 为已推进执行的循环任务排期下一轮；若因撤权跳过多个周期，恢复后直接顺延至未来，不补造历史任务。 */
+  private async scheduleNextRecurringRounds(
+    repo: ReturnType<DataSource['getRepository']>,
+    dueRows: SemesterReportEntity[],
+    nowMs: number,
+  ) {
+    try {
+      if (!dueRows.length) return;
 
       const recurringTasks = new Map<string, SemesterReportEntity[]>();
       for (const row of dueRows) {
@@ -504,22 +645,16 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
             }
           | undefined;
         const repeatType = currentTask?.repeatType;
-        const prevExecute = new Date(currentTask?.executeAt || Date.now());
-
-        let nextExecute: Date;
-        let nextStart: Date;
-        let nextEnd: Date;
-
-        if (repeatType === 'weekly') {
-          nextExecute = new Date(prevExecute.getTime() + 7 * 86400000);
-          nextStart = new Date(first.periodStart.getTime() + 7 * 86400000);
-          nextEnd = new Date(first.periodEnd.getTime() + 7 * 86400000);
-        } else {
-          // monthly: 按 30 天顺延周期与执行点，避免 setMonth 跨时区漂移
-          nextExecute = new Date(prevExecute.getTime() + 30 * 86400000);
-          nextStart = new Date(first.periodStart.getTime() + 30 * 86400000);
-          nextEnd = new Date(first.periodEnd.getTime() + 30 * 86400000);
+        const stepMs = (repeatType === 'weekly' ? 7 : 30) * 86400000;
+        const prevExecute = new Date(currentTask?.executeAt || nowMs);
+        let rounds = 1;
+        while (prevExecute.getTime() + rounds * stepMs <= nowMs) {
+          rounds += 1;
         }
+        const offsetMs = rounds * stepMs;
+        const nextExecute = new Date(prevExecute.getTime() + offsetMs);
+        const nextStart = new Date(first.periodStart.getTime() + offsetMs);
+        const nextEnd = new Date(first.periodEnd.getTime() + offsetMs);
 
         const nextTaskId = randomUUID();
         const nextRows = rows.map((r) =>
@@ -612,10 +747,30 @@ export class SemesterReportWorker implements OnModuleInit, OnModuleDestroy {
   private async processDocument() {
     const docs = this.dataSource.getRepository(ReportDocumentEntity);
     const events = this.dataSource.getRepository(ReportEventEntity);
-    const document = await docs.findOne({
-      where: { status: 'queued' },
-      order: { createdAt: 'ASC' },
-    });
+    const queuedDocs =
+      typeof docs.find === 'function'
+        ? await docs.find({
+            where: { status: 'queued' },
+            order: { createdAt: 'ASC' },
+            take: 50,
+          })
+        : [
+            await docs.findOne({
+              where: { status: 'queued' },
+              order: { createdAt: 'ASC' },
+            }),
+          ].filter((item): item is ReportDocumentEntity => Boolean(item));
+    let document: ReportDocumentEntity | null = null;
+    for (const candidate of queuedDocs) {
+      const requiredFeature = await this.resolveDocumentFeature(candidate);
+      if (!requiredFeature) continue;
+      if (
+        await this.canProcessForTeacher(candidate.teacherId, requiredFeature)
+      ) {
+        document = candidate;
+        break;
+      }
+    }
     if (!document) return false;
     const claim = await docs.update(
       { id: document.id, status: 'queued' },

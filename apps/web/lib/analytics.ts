@@ -1,25 +1,9 @@
 import { createUuid } from "@/lib/id";
+import { resolveFeatureForContentKey } from "@/lib/feature-access";
 
-// 桌面窗口使用前端 contentKey，统计接口使用稳定的后端功能标识。
-const features: Record<string, string> = {
-  countdown: "countdown",
-  randomPicker: "random-picker",
-  studentManagement: "students",
-  taskStats: "task-stats",
-  seatingChart: "seating-chart",
-  petPoints: "pet-points",
-  gachaMachine: "gacha-machine",
-  semesterReports: "semester-reports",
-  semesterReportsV2: "semester-reports",
-  // 新工作台沿用学期报告统计，学科报告单独计量。
-  semesterReportStudio: "semester-reports",
-  subjectReports: "subject-reports",
-  stickyNotes: "sticky-notes",
-  stickyNotesList: "sticky-notes"
-};
-/** 功能打开事件采用尽力上报，不通过会弹出错误提示的业务请求封装。 */
+/** 功能打开事件采用尽力上报，仅在权限校验通过后调用，不通过会弹出错误提示的业务请求封装。 */
 export function trackFeatureOpen(contentKey: string) {
-  const feature = contentKey.startsWith("stickyNoteQuick") ? "sticky-notes" : features[contentKey];
+  const feature = resolveFeatureForContentKey(contentKey)?.featureKey;
   if (!feature || typeof window === "undefined") return;
   const eventId = createUuid();
   void fetch("/api/analytics/events", {

@@ -129,7 +129,7 @@ export function SeatingChart() {
   const loadChart = async (preferredClassId?: string) => {
     setLoading(true);
     try {
-      const nextClasses = await request<ClassRoom[], ClassRoom[]>("/api/classes");
+      const nextClasses = await request<ClassRoom[], ClassRoom[]>("/api/feature-access/classrooms");
       const charts = await request<SeatingChartData[], SeatingChartData[]>("/api/seating-charts").catch(() => []);
       setClasses(nextClasses);
       const nextClass =

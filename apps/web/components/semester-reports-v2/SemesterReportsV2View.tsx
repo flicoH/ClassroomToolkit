@@ -731,29 +731,13 @@ export function SemesterReportsV2View() {
     return () => clearTimeout(timer);
   }, [searchQuery]);
 
-  // 独立刷新学生与班级数据（在切换至生成/汇总标签或班级变动时调用）
+  // 独立刷新学生与班级数据（在切换至生成/汇总标签或班级变动时调用），使用学期报告专用只读选人接口
   const refreshStudents = useCallback(async () => {
     try {
-      const [petPointsRes, classesRes] = await Promise.allSettled([
-        request.get<{ students: Student[] }, { students: Student[] }>("/api/pet-points"),
-        request.get<
-          Array<{ id: string; name: string; students?: Array<{ id: string; name: string; studentNo?: string }> }>,
-          Array<{ id: string; name: string; students?: Array<{ id: string; name: string; studentNo?: string }> }>
-        >("/api/classes")
-      ]);
-      const petList =
-        petPointsRes.status === "fulfilled" && Array.isArray(petPointsRes.value?.students)
-          ? petPointsRes.value.students
-          : [];
-      const classList = classesRes.status === "fulfilled" && Array.isArray(classesRes.value) ? classesRes.value : [];
-      if (
-        petPointsRes.status === "fulfilled" &&
-        Array.isArray(petPointsRes.value?.students) &&
-        classesRes.status === "fulfilled" &&
-        Array.isArray(classesRes.value)
-      ) {
-        const merged = mergeStudentRosters(petList, classList);
-        setStudents(prev => (areStudentRostersEqual(prev, merged) ? prev : merged));
+      const res = await request.get<{ students: Student[] }, { students: Student[] }>(`${base}/student-options`);
+      if (Array.isArray(res?.students)) {
+        const nextStudents = res.students;
+        setStudents(prev => (areStudentRostersEqual(prev, nextStudents) ? prev : nextStudents));
       }
     } catch {
       // 保持当前学生列表
@@ -774,14 +758,10 @@ export function SemesterReportsV2View() {
     if (pending) setRecovery("loading");
     setLoading(true);
     try {
-      const [termsRes, subjectsRes, petPointsRes, classesRes, docsRes, reportsRes] = await Promise.allSettled([
+      const [termsRes, subjectsRes, studentOptionsRes, docsRes, reportsRes] = await Promise.allSettled([
         request.get<Term[], Term[]>(`${base}/report-terms`),
         request.get<Subject[], Subject[]>(`${base}/report-subjects`),
-        request.get<{ students: Student[] }, { students: Student[] }>("/api/pet-points"),
-        request.get<
-          Array<{ id: string; name: string; students?: Array<{ id: string; name: string; studentNo?: string }> }>,
-          Array<{ id: string; name: string; students?: Array<{ id: string; name: string; studentNo?: string }> }>
-        >("/api/classes"),
+        request.get<{ students: Student[] }, { students: Student[] }>(`${base}/student-options`),
         request.get<CourseDocument[], CourseDocument[]>(`${base}/course-documents`),
         // 重要：不强制传 version="v2"，从而完整查看既有的全部报告数据！
         request.get<ReportSummaryItem[], ReportSummaryItem[]>(`${base}/reports`)
@@ -828,14 +808,12 @@ export function SemesterReportsV2View() {
         ]);
       }
 
-      const petList =
-        petPointsRes.status === "fulfilled" && Array.isArray(petPointsRes.value?.students)
-          ? petPointsRes.value.students
+      const studentOptionsList =
+        studentOptionsRes.status === "fulfilled" && Array.isArray(studentOptionsRes.value?.students)
+          ? studentOptionsRes.value.students
           : undefined;
-      const classList =
-        classesRes.status === "fulfilled" && Array.isArray(classesRes.value) ? classesRes.value : undefined;
-      const mergedStudents = mergeStudentRosters(petList ?? [], classList ?? []);
-      if ((petList && classList) || mergedStudents.length) {
+      const mergedStudents = studentOptionsList ?? [];
+      if (studentOptionsList) {
         setStudents(prev => (areStudentRostersEqual(prev, mergedStudents) ? prev : mergedStudents));
       }
 
@@ -878,7 +856,7 @@ export function SemesterReportsV2View() {
         if (!saved) {
           discardInvalid(pending);
           setRecovery(null);
-        } else if (!termList || !subjectList || !petList || !classList) {
+        } else if (!termList || !subjectList || !studentOptionsList) {
           setRecovery("failed");
         } else {
           const { form, notice } = reconcileSemesterDraft(saved, termList, subjectList, mergedStudents);

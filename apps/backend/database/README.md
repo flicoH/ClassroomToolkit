@@ -3,6 +3,8 @@
 后端通过 TypeORM 连接 MySQL 8.x，使用 `utf8mb4`。本目录提供基础建表和可选示例数据，增量结构由 [迁移目录](../src/database/migrations/) 管理。表结构按统一数据库实例、功能模块独立表设计：
 
 - `teacher_auth_*`：教师登录注册
+- `teacher_password_reset_codes`：忘记密码 6 位验证码哈希记录（10 分钟有效、单次消费，外键级联删除）
+- `teacher_feature_access`：教师账号级业务功能授权配置（与教师表通过 `teacher_id` 关联，保存显式勾选列表与乐观锁版本号）
 - `student_*`：班级、分组、学生管理
 - `task_stats_*`：任务统计
 - `seating_chart_*`：座位表
@@ -85,6 +87,15 @@ pnpm run db:seed
 - 学科课堂表现选项存于 `semester_report_subjects.performance_config`，旧库由 `20261012000000-add-subject-performance-config` 迁移补齐。
 
 完整接口、权限与报告规则见 [学生照片与报告头像](../../../docs/student-photos.md)。
+
+## 账号功能授权
+
+- `20261203000000-add-teacher-feature-access` 仅幂等创建空表 `teacher_feature_access`（`teacher_id` 主键、`feature_keys JSON NOT NULL`、`version INT UNSIGNED NOT NULL DEFAULT 1`、`updated_by`、`updated_at`）；`20261203010000-add-teacher-feature-access-expirations` 幂等补充可空列 `feature_expirations JSON NULL` 记录新账号限时试用到期时间。两条迁移均严禁对存量教师执行数据回填。
+- 未配置记录的历史教师由应用读取时按冻结的 11 项上线兼容集合放行；新注册教师在注册事务内写入 9 项永久基础功能 + 学期报告/学科报告 14 天试用截止时间（`version = 1`）；管理员在 Admin 保存后将 `feature_expirations` 置空并整体转为显式长期配置。
+- 两条迁移的 `down` 均特意保留表、列与既有配置，防止回滚时误删配置导致显式禁用或已到期试用账号静默恢复放行。
+- 独立数据修改脚本 `src/database/scripts/revoke-report-features.ts`（`pnpm run db:revoke-report-features`）用于上线后按需显式批量收回既有账号的 `semester-reports` 与 `subject-reports` 权限；脚本默认只读预览并输出指纹，执行写入必须匹配 `--target` 与 `--apply <fingerprint> --backup <file>`，支持 `--restore <file>` 幂等回滚，严禁混入 `migration:run` 或部署脚本自动执行。
+- `20261203020000-add-teacher-password-reset-codes` 幂等创建空表 `teacher_password_reset_codes`，用于保存忘记密码 6 位验证码的 SHA-256 摘要、错误次数与过期/消费时间，不对存量教师表加唯一索引或修改既有数据。
+- `20261203030000-add-teacher-email-bind-codes` 幂等创建空表 `teacher_email_bind_codes`，用于旧账号登录后强制绑定真实邮箱时的 6 位验证码存储，与找回密码验证码物理隔离，不对存量教师执行回填或改写。
 
 ## 回退与故障排查
 

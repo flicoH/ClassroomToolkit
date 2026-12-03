@@ -74,22 +74,15 @@ describe("PetPoints persisted workflows", () => {
     api.request.mockImplementation(
       async (args: string | { url: string; method: string; data: Record<string, unknown> }) => {
         if (typeof args === "string") {
-          if (args.startsWith("/api/classes"))
-            return args === "/api/classes"
-              ? [
-                  {
-                    id: "class",
-                    name: "测试班",
-                    groups: ["一组"],
-                    students: [{ id: "one", name: "测试甲", studentNo: "1", group: "一组" }]
-                  }
-                ]
-              : {
-                  id: "class",
-                  name: "测试班",
-                  groups: ["一组"],
-                  students: [{ id: "one", name: "测试甲", studentNo: "1", group: "一组" }]
-                };
+          if (args === "/api/feature-access/classrooms")
+            return [
+              {
+                id: "class",
+                name: "测试班",
+                groups: ["一组"],
+                students: [{ id: "one", name: "测试甲", studentNo: "1", group: "一组" }]
+              }
+            ];
           if (failedRefresh) throw new Error("刷新失败");
           return {
             students: [{ ...student }],
@@ -754,7 +747,7 @@ describe("PetPoints persisted workflows", () => {
     ];
     failedRefresh = true;
     api.request.mockImplementation(async args => {
-      if (args === "/api/classes") return classrooms;
+      if (args === "/api/feature-access/classrooms") return classrooms;
       return original(args);
     });
     await mount();
@@ -770,7 +763,7 @@ describe("PetPoints persisted workflows", () => {
   it("preserves available points when pet reaches max level and provides direct reward redemption for that student", async () => {
     const original = api.request.getMockImplementation()!;
     api.request.mockImplementation(async args => {
-      if (typeof args === "string" && args === "/api/classes") {
+      if (typeof args === "string" && args === "/api/feature-access/classrooms") {
         return [
           {
             id: "class",

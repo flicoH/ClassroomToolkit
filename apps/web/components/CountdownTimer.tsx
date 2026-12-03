@@ -9,6 +9,7 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { Play, Pause, RotateCcw, Settings, X } from "lucide-react";
 import { useCountdownStore, type StopwatchTheme, type StopwatchTargetAction } from "@/store/countdownStore";
+import { useFeatureAccessStore } from "@/store/featureAccessStore";
 
 function formatTime(seconds: number, showHours: boolean): string {
   const s = Math.max(0, Math.floor(seconds || 0));
@@ -1217,14 +1218,28 @@ export function CountdownTimer() {
 
   const progress = totalSeconds > 0 ? timeLeft / totalSeconds : 0;
 
-  // ====== 核心倒计时逻辑（纯时间戳方式，完全保持原版）======
+  const tabSuspended = useFeatureAccessStore(state => state.tabSuspended);
+
+  // 组件卸载（如撤权卸载）时静默停止本地运行态，不触发保存请求。
+  useEffect(() => {
+    return () => {
+      useCountdownStore.setState({
+        isRunning: false,
+        startTime: null,
+        stopwatchIsRunning: false,
+        stopwatchStartTime: null
+      });
+    };
+  }, []);
+
+  // ====== 核心倒计时逻辑（纯时间戳方式；标签页隐藏或权限复核期间暂停本地计时与音效）======
   useEffect(() => {
     if (tickRef.current) {
       clearInterval(tickRef.current);
       tickRef.current = null;
     }
 
-    if (!isRunning) return;
+    if (!isRunning || tabSuspended) return;
 
     const s = useCountdownStore.getState();
     if (s.startTime && s.totalSeconds > 0) {
@@ -1241,6 +1256,7 @@ export function CountdownTimer() {
     }
 
     tickRef.current = setInterval(() => {
+      if (useFeatureAccessStore.getState().tabSuspended) return;
       const s2 = useCountdownStore.getState();
       if (!s2.startTime || s2.totalSeconds <= 0) return;
 
@@ -1260,7 +1276,7 @@ export function CountdownTimer() {
     return () => {
       if (tickRef.current) clearInterval(tickRef.current);
     };
-  }, [isRunning]);
+  }, [isRunning, tabSuspended]);
 
   const handleToggle = useCallback(() => {
     const s = useCountdownStore.getState();
@@ -1293,20 +1309,21 @@ export function CountdownTimer() {
     setShowSettings(false);
   }, [setH, setM, setS, setTotalSeconds, setRemainingSeconds, setIsRunning]);
 
-  // ====== 核心正计时引擎 ======
+  // ====== 核心正计时引擎（隐藏或权限复核期间暂停计时与音效）======
   useEffect(() => {
     if (swTickRef.current) {
       clearInterval(swTickRef.current);
       swTickRef.current = null;
     }
 
-    if (!isStopwatchRunning) {
+    if (!isStopwatchRunning || tabSuspended) {
       return;
     }
 
     let lastSec = stopwatchElapsedSeconds;
 
     swTickRef.current = setInterval(() => {
+      if (useFeatureAccessStore.getState().tabSuspended) return;
       const s = useCountdownStore.getState();
       if (!s.stopwatchStartTime) return;
 
@@ -1362,7 +1379,7 @@ export function CountdownTimer() {
     return () => {
       if (swTickRef.current) clearInterval(swTickRef.current);
     };
-  }, [isStopwatchRunning, stopwatchElapsedSeconds]);
+  }, [isStopwatchRunning, stopwatchElapsedSeconds, tabSuspended]);
 
   const handleToggleStopwatch = useCallback(() => {
     if (isStopwatchRunning) {

@@ -13,22 +13,23 @@ ClassroomToolkit 的 NestJS 业务 API，负责教师认证、教师数据隔离
 
 ## 功能模块
 
-| 模块       | 路由前缀            | 说明                                                   |
-| ---------- | ------------------- | ------------------------------------------------------ |
-| 教师认证   | `/auth/teacher`     | 注册、登录、当前教师、退出登录                         |
-| 班级与学生 | `/classes`          | 班级、学生、分组与批量导入                             |
-| 任务统计   | `/task-stats`       | 任务及学生完成状态                                     |
-| 座位表     | `/seating-charts`   | 座位表、座位分配与随机打乱                             |
-| 随机点名   | `/random-picker`    | 班级数据、抽取与历史记录                               |
-| 倒计时     | `/countdown`        | 教师独立的倒计时状态                                   |
-| 便签       | `/sticky-notes`     | 便签新增、编辑、置顶与删除                             |
-| 宠物积分   | `/pet-points`       | 积分调整、宠物、规则、奖励与兑换                       |
-| 扭蛋奖励   | `/gacha-machine`    | 奖励 CRUD、抽奖与抽奖记录                              |
-| 学期报告   | `/semester-reports` | 学期/学科、课程资料解析、报告流程、分享与历史          |
-| 学科报告   | `/subject-reports`  | 独立学科报告主表、独立分享与事件流水，单学科报告全流程 |
-| 意见反馈   | `/feedback`         | 校验并保存当前教师的意见反馈                           |
-| 功能统计   | `/analytics`        | 记录认证教师的功能打开事件                             |
-| 管理后台   | `/admin`            | 平台统计、目录查询、教师详情与密码重置                 |
+| 模块       | 路由前缀                                                             | 说明                                                   |
+| ---------- | -------------------------------------------------------------------- | ------------------------------------------------------ |
+| 教师认证   | `/auth/teacher`                                                      | 注册、登录、当前教师、退出登录                         |
+| 班级与学生 | `/classes`                                                           | 班级、学生、分组与批量导入                             |
+| 任务统计   | `/task-stats`                                                        | 任务及学生完成状态                                     |
+| 座位表     | `/seating-charts`                                                    | 座位表、座位分配与随机打乱                             |
+| 随机点名   | `/random-picker`                                                     | 班级数据、抽取与历史记录                               |
+| 倒计时     | `/countdown`                                                         | 教师独立的倒计时状态                                   |
+| 便签       | `/sticky-notes`                                                      | 便签新增、编辑、置顶与删除                             |
+| 宠物积分   | `/pet-points`                                                        | 积分调整、宠物、规则、奖励与兑换                       |
+| 扭蛋奖励   | `/gacha-machine`                                                     | 奖励 CRUD、抽奖与抽奖记录                              |
+| 学期报告   | `/semester-reports`                                                  | 学期/学科、课程资料解析、报告流程、分享与历史          |
+| 学科报告   | `/subject-reports`                                                   | 独立学科报告主表、独立分享与事件流水，单学科报告全流程 |
+| 意见反馈   | `/feedback`                                                          | 校验并保存当前教师的意见反馈                           |
+| 功能统计   | `/analytics`                                                         | 记录认证教师的功能打开事件                             |
+| 功能授权   | `/auth/teacher/feature-access`、`/admin/teachers/:id/feature-access` | 教师账号级业务功能授权目录、全局校验与只读跨功能上下文 |
+| 管理后台   | `/admin`                                                             | 平台统计、目录查询、教师详情、功能授权与密码重置       |
 
 宠物积分指标接口 `POST /pet-points/rubrics` 和 `PATCH /pet-points/rubrics/:rubricId` 的 `score` 支持 -200 到 +200 的整数，越界或非整数返回 400。先更新 Backend，再更新 Web，无需迁移。详见[指标分值配置](../../docs/pet-points.md#指标分值配置)。
 
@@ -264,9 +265,16 @@ Web 前端不应在浏览器 JavaScript 中保存 Token。`apps/web` 已通过�
 
 | 方法                   | 路径                                            | 说明                                                                                                |
 | ---------------------- | ----------------------------------------------- | --------------------------------------------------------------------------------------------------- |
-| `POST`                 | `/auth/teacher/register`                        | 注册教师                                                                                            |
+| `POST`                 | `/auth/teacher/register`                        | 注册教师（用户名、密码与有效且未占用的邮箱均为必填）                                                |
 | `POST`                 | `/auth/teacher/login`                           | 登录并创建会话                                                                                      |
-| `GET`                  | `/auth/teacher/me`                              | 获取当前教师                                                                                        |
+| `POST`                 | `/auth/teacher/forgot-password/send-code`       | 忘记密码：通过 QQ 邮箱 SMTP 向注册邮箱发送 6 位数字验证码（10 分钟有效，60 秒冷却）                 |
+| `POST`                 | `/auth/teacher/forgot-password/reset`           | 忘记密码：校验 6 位验证码并将密码重置为 `123456`，强制注销全部既有会话                              |
+| `POST`                 | `/auth/teacher/change-password`                 | 已登录教师自助修改密码（撤销其他设备会话，不受业务功能授权拦截）                                    |
+| `POST`                 | `/auth/teacher/bind-email/send-code`            | 旧账号未绑定真实邮箱时发送 6 位邮箱绑定验证码（基础设施路由，10 分钟有效，60 秒冷却）               |
+| `POST`                 | `/auth/teacher/bind-email/confirm`              | 校验 6 位验证码并完成旧账号真实邮箱绑定，返回最新教师资料并解除业务拦截                             |
+| `GET`                  | `/auth/teacher/me`                              | 获取当前教师（含 `emailBindingRequired` 强制绑定状态）                                              |
+| `GET`                  | `/auth/teacher/feature-access`                  | 获取当前教师的功能权限快照（`Cache-Control: no-store`，拒绝 `?teacherId` 参数）                     |
+| `GET`                  | `/auth/teacher/feature-context/classrooms`      | 最小只读班级名册接口（开通任务统计、座位表或宠物积分任一功能可访问，不触发初始化或同步写库）        |
 | `POST`                 | `/auth/teacher/logout`                          | 注销当前会话                                                                                        |
 | `GET / POST`           | `/classes`                                      | 查询或创建班级                                                                                      |
 | `GET / PATCH / DELETE` | `/classes/:classroomId`                         | 查询详情、编辑或删除班级（至少保留一个班级，级联清理学生与分组）                                    |
@@ -299,6 +307,9 @@ Web 前端不应在浏览器 JavaScript 中保存 Token。`apps/web` 已通过�
 | `POST`                 | `/admin/teachers/:id/reset-password`            | 管理员重置教师密码并强制失效该教师已有登录会话                                                      |
 | `POST`                 | `/admin/teachers/:id/toggle-lock`               | 管理员锁定或解锁教师账号；锁定后即刻注销所有有效会话，并拦截后续登录（403 TEACHER_ACCOUNT_LOCKED）  |
 | `POST`                 | `/admin/teachers/:id/delete`                    | 管理员永久删除教师账号及名下全部班级、学生、报告等业务数据与会话                                    |
+| `GET / POST`           | `/admin/teachers/:id/feature-access`            | 管理员查询或保存教师业务功能授权列表（POST 返回 HTTP 200，乐观锁 `expectedVersion`，冲突返回 409）  |
+| `GET`                  | `/semester-reports/student-options`             | 学期报告专用只读选人摘要接口（不依赖宠物积分或学生管理功能权限，不触发初始化写库）                  |
+| `GET`                  | `/subject-reports/student-options`              | 学科报告专用只读选人摘要接口（不依赖宠物积分或学生管理功能权限，不触发初始化写库）                  |
 
 具体请求体以对应模块的 `*.dto.ts` 和服务层校验为准。学期报告还支持报告事件查询/恢复、课程学科增删、课堂照片、重新生成、失败重试、撤销发布、独立分享链接和软删除；AI 阶段定时报告支持周期循环调度（每周/每月自动顺延）与大模型故障时草稿模版自动兜底保障，公开报告仅通过高熵分享 Token 访问；班级学生管理、宠物积分与学期报告具备实时双向同步与自动补齐机制，新增入班学生即时同步至宠物积分与报告生成花名册中，且支持完整存储及逻辑学生标识关联检索周期加分明细与最值肯定统计，防止 0 分空实体覆盖已有积分。
 
@@ -354,7 +365,8 @@ apps/backend/
 ├── database/                 # MySQL 建库与示例数据脚本
 ├── src/
 │   ├── auth/                 # 全局鉴权 Guard 与教师上下文
-│   ├── admin/                # 管理员认证与全平台只读查询
+│   ├── feature-access/       # 教师账号功能授权目录、数据访问、服务与全局校验 Guard
+│   ├── admin/                # 管理员认证、全平台查询与教师权限管理
 │   ├── analytics/            # 登录及功能事件采集
 │   ├── teacher-auth/         # 教师账号和会话
 │   ├── database/             # TypeORM DataSource 与 Migration
@@ -473,3 +485,42 @@ IP 封禁也适用于已有 Web 会话：仅在发送请求时校验，命中时
 ### 其他 AI 服务用量
 
 管理员可在 Token 追踪的「其他服务调用」查询 Kimi PDF 文件上传、取文、清理及报告 AI 余额查询。流水记录请求状态、HTTP 状态、课件和页码，以及供应商明确返回的 Token 字段。缺失用量计为未知。发布 Backend 和 Admin 前执行结构迁移 `20261117000000-add-other-ai-calls`，历史请求不回填。部署前的模型列表探测由部署日志记录。
+
+### 账号功能授权
+
+系统按教师账号管控 11 项业务功能（`countdown`、`random-picker`、`students`、`task-stats`、`seating-chart`、`pet-points`、`gacha-machine`、`sticky-notes`、`semester-reports`、`subject-reports`、`feedback`），规则与运行行为如下：
+
+- **默认规则**：
+  - 上线前已存在且在 `teacher_feature_access` 中无记录的教师，读取时按冻结的 11 项上线兼容集合放行（`source: "legacy"`、`version: 0`）；未来新增的功能不会通过兼容集合自动开放。
+  - 新版后端注册的新教师，在注册事务内默认永久开通其余 9 项基础功能，并为「学期报告」（`semester-reports`）与「学科报告」（`subject-reports`）写入自注册起 14 天的试用截止时间（`feature_expirations`、`version = 1`、`source: "trial"`）；权限记录写入失败则整笔注册回滚。AI 汇总报告权限继续保持独立配置，不自动赠送。
+  - 14 天到期后服务端实时将到期的试用功能从有效权限中剔除并自动拒绝（403 附加 `reason: "TRIAL_EXPIRED"`、`expiredAt` 与试用结束文案），其余 9 项基础功能不受影响。
+  - 管理员在 Admin 保存过该账号的权限配置后（无论是否调整勾选项，包括清空为 `[]`），一律清空 `feature_expirations` 整体转为管理员显式配置（`source: "explicit"`），不再受 14 天自动到期限制。权限读取或 JSON 解析异常时采用失败关闭策略，不回退兼容集合。
+- **服务端强制拦截**：全局 `FeatureAccessGuard` 在 `TeacherAuthGuard` 之后、文件上传等业务拦截器之前执行，采用默认拒绝策略（业务接口通过 `@RequireFeature(...)` 声明归属，基础设施接口显式标记 `@TeacherInfraRoute()`）。未授权返回 `403 Forbidden`，响应体为 `{ statusCode: 403, code: "FEATURE_ACCESS_DENIED", message: "该账号暂未开通此功能，请联系系统管理员", featureKey }`。`POST /analytics/events` 同样校验对应 `feature` 授权；家长公开报告路由不受教师功能授权影响。
+- **管理接口与并发保护**：`GET /admin/teachers/:id/feature-access` 返回目录与当前有效配置；`POST /admin/teachers/:id/feature-access` 返回 HTTP `200`，使用 `expectedVersion` 乐观锁（过期版本或首次保存并发冲突返回 `409 Conflict`），严格校验字段白名单、未知功能标识及数组上限，并支持同版本同列表幂等保存。删除教师账号时级联清理权限记录。
+- **跨功能只读边界与 AI 权限叠加**：`GET /auth/teacher/feature-context/classrooms`（任务统计/座位表/宠物积分任一开通）、`GET /semester-reports/student-options`（学期报告）和 `GET /subject-reports/student-options`（学科报告）仅提供最小只读上下文，不触发任何自动初始化或写库；AI 阶段汇总权限（`admin_report_ai_teacher_permissions`）与 `semester-reports` 功能授权叠加生效。
+- **Worker 与 SSE 撤权处理**：`SemesterReportWorker` 在领取或执行排队报告、PDF 解析（区分学期报告与学科报告归属）及定时/循环任务前实时复核对应功能授权；已撤权教师的任务将被跳过（不删除、不标失败，并以受控 30 秒退避避免阻塞其他教师），循环任务在权限恢复后直接顺延至当前时间之后而不补跑历史遗漏轮次。`GET /semester-reports/scheduled-tasks/stream` 在建连、推送事件、心跳及同进程权限变更时检查授权，撤权后推送 `feature_access_denied` 并主动关闭流。
+- **迁移与部署顺序**：部署前先备份数据库并执行常规结构迁移 `20261203000000-add-teacher-feature-access` 与 `20261203010000-add-teacher-feature-access-expirations`（`pnpm --filter ClassRoomToolkitBackend migration:run`），仅创建空表与可空列 `feature_expirations`，不对存量教师回填数据。发布顺序为先迁移并更新 Backend（切换期间短暂暂停新注册避免旧进程写入无权限记录的新账号），随后发布 Web 与 Admin。详情见 [账号功能授权 SDD](../../sdd/feature/account-feature-access/design.md)。
+- **线上批量收回报告权限脚本（独立显式执行）**：如需上线后将全部既有账号的 `semester-reports` 与 `subject-reports` 置为未开通（保留其余已授权功能），须在确认备份与影响范围后手动运行独立脚本 `dist/database/scripts/revoke-report-features.js`（本地入口 `pnpm --filter ClassRoomToolkitBackend db:revoke-report-features`），支持 `--target` 环境校验、`--scope all` / `--teacher-ids` / `--exclude-teacher-ids` 范围控制、只读预览指纹、`--apply <fingerprint> --backup <file>` 原子执行与 `--restore <file>` 幂等回滚。严禁将其并入迁移或启动脚本，完整操作手册见 [设计文档第 14 节](../../sdd/feature/account-feature-access/design.md#14-线上批量收回报告权限独立数据修改脚本)。
+
+### 注册必填邮箱与忘记密码（QQ 邮箱 6 位验证码重置）
+
+- **注册邮箱必填与旧账号强制绑定邮箱**：
+  - `POST /auth/teacher/register` 强制校验 `email` 非空、符合标准邮箱格式、非占位域（拒绝 `@example.com` 等）且未被其他教师账号占用（统一按小写规范化存储）；历史存量教师记录保持原样不修改。
+  - 历史旧账号若未绑定真实邮箱（邮箱为空、格式无效或仍为历史默认的 `@example.com` 占位邮箱），登录与 `GET /auth/teacher/me` 返回 `emailBindingRequired: true`，全局 `FeatureAccessGuard` 拦截其全部业务功能接口并返回 `403 { code: "EMAIL_BINDING_REQUIRED" }`，仅放行基础设施路由；教师通过 `POST /auth/teacher/bind-email/send-code` 获取 6 位绑定验证码（独立存表 `teacher_email_bind_codes`，与找回密码验证码物理隔离）并提交 `POST /auth/teacher/bind-email/confirm` 验证通过后更新真实邮箱并立即解除拦截。
+- **忘记密码与自助改密**：
+  - `POST /auth/teacher/forgot-password/send-code` 接收注册邮箱，校验 IP 封禁、60 秒冷却与频率限制后生成密码学安全的 6 位数字验证码，仅将 SHA-256 摘要落库至 `teacher_password_reset_codes`（有效期 10 分钟、单验证码最多错 5 次），并通过内置零依赖 SMTP(S) 客户端发信。
+  - `POST /auth/teacher/forgot-password/reset` 校验邮箱与 6 位验证码后，在事务内将验证码标记为已消费、使用新随机盐与 PBKDF2-SHA512 将密码重置为 `123456`、强制注销该教师全部既有会话，并提示教师立即登录后自行修改密码。
+  - `POST /auth/teacher/change-password` 标记为 `@TeacherInfraRoute()`，允许已登录教师校验当前密码后自助修改密码并撤销其他设备会话。
+- **SMTP 环境变量与迁移**：
+
+| 变量          | 默认值             | 说明                                                                                                                  |
+| ------------- | ------------------ | --------------------------------------------------------------------------------------------------------------------- |
+| `SMTP_HOST`   | `smtp.qq.com`      | SMTP 服务器地址（默认 QQ 邮箱，也兼容其他标准 SMTP）                                                                  |
+| `SMTP_PORT`   | `465`              | SMTP 端口（`465` 隐式 TLS，`587` STARTTLS）                                                                           |
+| `SMTP_SECURE` | `true`（465 默认） | 是否启用隐式 TLS                                                                                                      |
+| `SMTP_USER`   | 空（必填）         | 发件人 QQ 邮箱账号（如 `123456789@qq.com`）                                                                           |
+| `SMTP_PASS`   | 空（必填）         | QQ 邮箱 16 位 SMTP 授权码（在 QQ 邮箱「设置 → 账号 → POP3/IMAP/SMTP」开启获取），仅服务端环境变量配置，切勿提交到仓库 |
+| `SMTP_FROM`   | 同 `SMTP_USER`     | 邮件 `From` 发件地址（支持纯邮箱或 `显示名 <email>` 格式；QQ 邮箱要求其中邮箱地址与 `SMTP_USER` 一致）                |
+| `SMTP_PROXY`  | 空（可选）         | 特殊网络环境下可填 HTTP CONNECT 代理地址（QQ 邮箱在国内通常可直连，留空即可）                                         |
+
+部署前先备份数据库并执行常规迁移 `20261203020000-add-teacher-password-reset-codes` 与 `20261203030000-add-teacher-email-bind-codes`（`pnpm --filter ClassRoomToolkitBackend migration:run`），配置 `SMTP_USER` 与 `SMTP_PASS` 后重启后端。详情见 [密码找回设计文档](../../sdd/feature/account-feature-access/password-reset-design.md)。

@@ -16,6 +16,7 @@ import { trendChart, rankingChart } from '../lib/charts'
 import BaseChart from '../components/BaseChart.vue'
 import DateRange from '../components/DateRange.vue'
 import PaginationBar from '../components/PaginationBar.vue'
+import TeacherFeatureAccessPanel from '../components/TeacherFeatureAccessPanel.vue'
 const route = useRoute(),
   router = useRouter(),
   data = ref<Person & { logins: Trend; features: Ranking }>(),
@@ -359,8 +360,8 @@ function changePage(value: number) {
           <small class="muted lock-time">
             {{
               data.hasAiReportPermission
-                ? '（该教师可正常使用 AI 阶段汇总分析报告）'
-                : '（该教师暂无法发起或生成 AI 阶段汇总分析）'
+                ? '（该教师可正常使用 AI 阶段汇总分析报告；使用 AI 阶段汇总还需要开通学期报告）'
+                : '（该教师暂无法发起或生成 AI 阶段汇总分析；使用 AI 阶段汇总还需要开通学期报告）'
             }}
           </small>
         </div>
@@ -526,6 +527,11 @@ function changePage(value: number) {
       </div>
     </form>
   </section>
+  <TeacherFeatureAccessPanel
+    :teacher-id="String(route.params.id)"
+    :teacher-name="data?.name"
+    :teacher-username="data?.username"
+  />
   <DateRange @change="changeRange" />
   <div
     v-if="data"

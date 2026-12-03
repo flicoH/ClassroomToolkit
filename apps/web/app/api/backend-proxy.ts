@@ -49,6 +49,7 @@ export async function proxyBackendRequest(request: Request, context: ProxyRouteC
   try {
     const init: RequestInit & { duplex?: "half" } = {
       method: request.method,
+      cache: "no-store",
       headers: {
         "content-type": request.headers.get("content-type") || "application/json",
         accept: request.headers.get("accept") || "*/*",
